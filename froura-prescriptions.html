@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>frourá — Prescriptions</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⌘</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="froura-config.js"></script>
+  <script src="froura-shell.js"></script>
+</head>
+<body>
+<script>
+const clinic = requireAuth();
+const supa = buildShell('Prescriptions', 'froura-prescriptions.html');
+
+async function loadPrescriptions() {
+  const patientFilter = new URLSearchParams(location.search).get('patient');
+
+  let query = supa
+    .from('prescriptions')
+    .select('*, patients(id,name,phone,avatar_url,age,blood_group,abha_id)')
+    .eq('clinic_id', clinic.id)
+    .order('created_at', { ascending: false });
+
+  if (patientFilter) query = query.eq('patient_id', patientFilter);
+
+  const { data: rxList, error } = await query;
+  if (error) { showToast('Load error: '+error.message,'error'); return; }
+
+  document.getElementById('topbar-actions').innerHTML = `
+    <button class="btn btn-w" onclick="location.href='froura-opd.html'">+ New via OPD Scribe</button>
+  `;
+
+  document.getElementById('page-content').innerHTML = `
+    <div style="padding:28px 0 0;">
+      <div class="section-head">Clinical Records</div>
+      <div class="section-title">Prescriptions ⌘${patientFilter?` <span style="font-size:14px;opacity:0.4;">· Patient Filter</span>`:''}</div>
+
+      ${patientFilter?`<a href="froura-prescriptions.html" style="font-size:9px;opacity:0.4;color:#00d4ff;text-decoration:none;letter-spacing:2px;text-transform:uppercase;margin-bottom:20px;display:inline-block;">← Show All Prescriptions</a>`:''}
+
+      ${(rxList||[]).length===0?`
+        <div class="glass" style="border-radius:24px;padding:60px;text-align:center;">
+          <div style="font-size:48px;opacity:0.15;margin-bottom:16px;">⌘</div>
+          <div style="font-size:11px;opacity:0.25;text-transform:uppercase;letter-spacing:3px;">No prescriptions yet</div>
+          <div style="font-size:9px;opacity:0.15;margin-top:8px;">Use AI Scribe in OPD Queue during a consult</div>
+          <button class="btn btn-w" style="margin-top:20px;" onclick="location.href='froura-opd.html'">Go to OPD Queue →</button>
+        </div>
+      `:
+        (rxList||[]).map(rx=>`
+          <div class="glass" style="border-radius:24px;padding:24px;margin-bottom:16px;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:16px;">
+              <div style="display:flex;align-items:center;gap:14px;">
+                <img src="${rx.patients?.avatar_url||`https://api.dicebear.com/7.x/avataaars/svg?seed=${rx.patients?.name}`}" style="width:44px;height:44px;border-radius:50%;border:1px solid rgba(0,212,255,0.2);">
+                <div>
+                  <div style="font-size:14px;font-weight:400;">${rx.patients?.name||'Unknown Patient'}</div>
+                  <div style="font-size:8px;opacity:0.3;text-transform:uppercase;letter-spacing:1px;">${new Date(rx.created_at).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'})} · ${rx.complaint||'—'}</div>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-shrink:0;">
+                <button class="btn btn-ghost" style="padding:8px 14px;" onclick="printRx(${rx.id})">🖨 Print</button>
+                <button class="btn btn-ghost" style="padding:8px 14px;color:#00ff88;border-color:rgba(0,255,100,0.2);" onclick="sendWhatsApp(${rx.id})">WhatsApp ↗</button>
+              </div>
+            </div>
+            <div style="background:rgba(255,255,255,0.04);border-radius:16px;padding:18px;">
+              <pre style="font-family:monospace;font-size:11px;opacity:0.7;white-space:pre-wrap;line-height:1.7;">${escHtml(rx.content)}</pre>
+            </div>
+            <div style="display:flex;gap:16px;margin-top:12px;font-size:8px;opacity:0.25;">
+              <span>Dr. ${clinic.doctor_name}</span>
+              <span>${clinic.reg_no||''}</span>
+              <span>${clinic.clinic_name}</span>
+            </div>
+          </div>
+        `).join('')
+      }
+    </div>
+  `;
+
+  // Store rx data for print/WA functions
+  window._rxData = {};
+  (rxList||[]).forEach(rx => { window._rxData[rx.id] = rx; });
+}
+
+function escHtml(str) {
+  return (str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function printRx(id) {
+  const rx = window._rxData[id];
+  if (!rx) return;
+  const w = window.open('','_blank');
+  w.document.write(`<!DOCTYPE html><html><head><title>Prescription</title>
+    <style>
+      body{font-family:monospace;padding:50px;max-width:680px;margin:auto;color:#111;}
+      pre{white-space:pre-wrap;font-size:13px;line-height:1.7;}
+      .footer{border-top:1px solid #ddd;margin-top:40px;padding-top:16px;font-size:10px;color:#888;display:flex;justify-content:space-between;}
+      h3{font-family:sans-serif;font-weight:300;font-size:22px;margin-bottom:4px;color:#333;}
+      .clinic{font-family:sans-serif;font-size:11px;color:#888;margin-bottom:30px;}
+    </style>
+  </head><body>
+    <h3>${clinic.clinic_name}</h3>
+    <div class="clinic">${clinic.doctor_name} · ${clinic.reg_no||''} · ${clinic.address||''}</div>
+    <pre>${rx.content}</pre>
+    <div class="footer">
+      <span>Printed via frourá — φρουρά · Constellation</span>
+      <span>${new Date().toLocaleDateString('en-IN')}</span>
+    </div>
+  </body></html>`);
+  w.document.close(); w.print();
+}
+
+function sendWhatsApp(id) {
+  const rx = window._rxData[id];
+  if (!rx) return;
+  const phone = (rx.patients?.phone||'').replace(/[\s+\-]/g,'');
+  if (!phone) { showToast('No phone number on file for this patient','warn'); return; }
+  const msg = encodeURIComponent(`Dear ${rx.patients?.name},\n\nYour prescription from ${new Date(rx.created_at).toLocaleDateString('en-IN')}:\n\n${rx.content}\n\n— ${clinic.clinic_name}, ${clinic.doctor_name}`);
+  window.open(`https://wa.me/${phone}?text=${msg}`, '_blank');
+}
+
+loadPrescriptions();
+</script>
+</body>
+</html>

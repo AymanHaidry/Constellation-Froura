@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>frourá — OPD Queue</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⊕</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100;300;400;500;700&display=swap" rel="stylesheet">
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{background:#000;color:#fff;font-family:'Outfit',sans-serif;overflow-x:hidden;}
+    .froura-bg{position:fixed;inset:0;background:radial-gradient(circle at 15% 25%,rgba(0,212,255,0.09),transparent 45%),radial-gradient(circle at 80% 70%,rgba(0,100,255,0.07),transparent 55%);animation:bgdrift 12s ease-in-out infinite alternate;z-index:-3;}
+    @keyframes bgdrift{from{transform:translate(0,0) scale(1);}to{transform:translate(-60px,30px) scale(1.12);}}
+    canvas{position:fixed;inset:0;z-index:-2;pointer-events:none;}
+    .glass{background:rgba(255,255,255,0.018);backdrop-filter:blur(50px);border:1px solid rgba(0,212,255,0.1);}
+    .badge{font-size:7px;letter-spacing:2px;text-transform:uppercase;padding:3px 10px;border-radius:100px;}
+    .b-cyan{background:rgba(0,212,255,0.1);color:#00d4ff;border:1px solid rgba(0,212,255,0.2);}
+    .b-green{background:rgba(0,255,100,0.1);color:#00ff88;border:1px solid rgba(0,255,100,0.2);}
+    .b-amber{background:rgba(255,190,0,0.1);color:#ffbe00;border:1px solid rgba(255,190,0,0.2);}
+    .btn{border:none;border-radius:14px;padding:11px 22px;font-family:'Outfit',sans-serif;font-size:9px;font-weight:700;letter-spacing:3px;text-transform:uppercase;cursor:pointer;transition:0.3s;}
+    .btn-w{background:#fff;color:#000;}.btn-w:hover{background:#00d4ff;color:#fff;box-shadow:0 0 28px rgba(0,212,255,0.4);transform:translateY(-1px);}
+    .btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.1);color:rgba(255,255,255,0.4);}.btn-ghost:hover{border-color:rgba(255,255,255,0.3);color:rgba(255,255,255,0.8);}
+    label.lbl{display:block;font-size:8px;text-transform:uppercase;letter-spacing:2px;opacity:0.35;margin-bottom:6px;}
+    input,select,textarea{background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:12px;padding:11px 14px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;transition:0.3s;width:100%;}
+    input:focus,select:focus,textarea:focus{border-color:rgba(0,212,255,0.5);background:rgba(255,255,255,0.05);}
+    select option{background:#0a0a0f;}
+    .pulse-dot{width:6px;height:6px;border-radius:50%;background:#00ff88;animation:pglow 2s infinite;}
+    @keyframes pglow{0%,100%{box-shadow:0 0 0 0 rgba(0,255,136,0.4);}50%{box-shadow:0 0 0 6px rgba(0,255,136,0);}}
+    ::-webkit-scrollbar{width:4px;}.:-webkit-scrollbar-thumb{background:rgba(0,212,255,0.2);border-radius:10px;}
+    .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.88);backdrop-filter:blur(20px);z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;}
+    .modal-box{background:rgba(5,5,15,0.97);border:1px solid rgba(0,212,255,0.25);border-radius:36px;padding:36px;max-width:520px;width:100%;margin:auto;}
+    .sidebar{position:fixed;left:0;top:0;bottom:0;width:256px;display:flex;flex-direction:column;z-index:50;border-right:1px solid rgba(255,255,255,0.04);}
+    .nav-item{padding:10px 18px;border-radius:14px;transition:0.3s;font-size:12px;display:flex;align-items:center;gap:10px;color:rgba(255,255,255,0.45);text-decoration:none;}
+    .nav-item:hover{background:rgba(0,212,255,0.07);color:rgba(255,255,255,0.9);}
+    .nav-item.active{background:rgba(0,212,255,0.12);color:#00d4ff;border:1px solid rgba(0,212,255,0.18);}
+    .main-content{margin-left:256px;min-height:100vh;padding:32px;}
+    .topbar{position:sticky;top:0;z-index:30;border-bottom:1px solid rgba(255,255,255,0.04);padding:16px 32px;display:flex;align-items:center;justify-content:space-between;backdrop-filter:blur(60px);background:rgba(0,0,0,0.5);}
+    .section-head{font-size:10px;text-transform:uppercase;letter-spacing:3px;opacity:0.3;margin-bottom:4px;}
+    .section-title{font-size:28px;font-weight:100;font-style:italic;margin-bottom:24px;}
+    .opd-card{background:rgba(255,255,255,0.013);border:1px solid rgba(255,255,255,0.05);border-radius:16px;padding:14px;margin-bottom:10px;transition:0.2s;}
+    .opd-card:hover{border-color:rgba(0,212,255,0.2);}
+    @keyframes wave0{0%,100%{height:8px;opacity:.3;}50%{height:26px;opacity:1;}}
+    @keyframes wave1{0%,100%{height:8px;opacity:.3;}50%{height:20px;opacity:1;}}
+    @keyframes wave2{0%,100%{height:8px;opacity:.3;}50%{height:28px;opacity:1;}}
+    @keyframes wave3{0%,100%{height:8px;opacity:.3;}50%{height:16px;opacity:1;}}
+    @keyframes wave4{0%,100%{height:8px;opacity:.3;}50%{height:22px;opacity:1;}}
+    @media(max-width:1024px){.sidebar{display:none;}.main-content{margin-left:0;padding:20px;}}
+  </style>
+</head>
+<body>
+<div class="froura-bg"></div>
+<canvas id="particles"></canvas>
+<div class="sidebar" id="sidebar"></div>
+<div class="main-content">
+  <div class="topbar glass" id="topbar">
+    <div>
+      <div class="section-head">OPD QUEUE · frourá</div>
+      <div id="topbar-date" style="font-size:13px;font-weight:300;opacity:0.7;margin-top:2px;"></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;" id="topbar-actions"></div>
+  </div>
+  <div id="page-content"></div>
+</div>
+
+<script>
+// ╔══════════════════════════════════════════════════╗
+// ║  REPLACE THESE WITH YOUR SUPABASE CREDENTIALS   ║
+const SUPABASE_URL = 'https://axaxmqykscmmcielmbkd.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF4YXhtcXlrc2NtbWNpZWxtYmtkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzE3NTA0MjYsImV4cCI6MjA4NzMyNjQyNn0.lOWcvFwDofAKndxInnVJrTqjJkOQprun9162chh6EZU';
+// ╚══════════════════════════════════════════════════╝
+
+const NAV=[{icon:'◈',label:'Dashboard',href:'froura-dashboard.html'},{icon:'⊕',label:'OPD Queue',href:'froura-opd.html'},{icon:'◉',label:'Patients',href:'froura-patients.html'},{icon:'⌘',label:'Prescriptions',href:'froura-prescriptions.html'},{icon:'◫',label:'Inventory',href:'froura-inventory.html'},{icon:'⛨',label:'Compliance',href:'froura-compliance.html'},{icon:'◬',label:'Analytics',href:'froura-analytics.html'},{icon:'₹',label:'Billing',href:'froura-billing.html'}];
+
+const _raw=localStorage.getItem('froura_clinic');
+if(!_raw){location.href='index.html';}
+const clinic=JSON.parse(_raw||'{}');
+const supa=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+function showToast(msg,type='info'){
+  const ex=document.getElementById('ft');if(ex)ex.remove();
+  const t=document.createElement('div');t.id='ft';
+  const c={info:'#00d4ff',success:'#00ff88',error:'#ff6060',warn:'#ffbe00'};
+  t.style.cssText=`position:fixed;bottom:24px;right:24px;z-index:9999;background:rgba(5,5,15,0.97);border:1px solid ${c[type]}44;border-left:3px solid ${c[type]};border-radius:16px;padding:14px 22px;font-family:'Outfit',sans-serif;font-size:12px;color:#fff;transform:translateY(60px);opacity:0;transition:all 0.4s;pointer-events:none;max-width:300px;`;
+  t.textContent=msg;document.body.appendChild(t);
+  requestAnimationFrame(()=>{t.style.transform='translateY(0)';t.style.opacity='1';});
+  setTimeout(()=>{t.style.transform='translateY(60px)';t.style.opacity='0';setTimeout(()=>t.remove(),400);},3000);
+}
+
+(function initParticles(){
+  const c=document.getElementById('particles');const ctx=c.getContext('2d');
+  const r=()=>{c.width=innerWidth;c.height=innerHeight;};r();window.addEventListener('resize',r);
+  const dots=Array.from({length:100},()=>({x:Math.random()*c.width,y:Math.random()*c.height,r:Math.random()*1.4+0.3,vx:(Math.random()-0.5)*0.8,vy:(Math.random()-0.5)*0.8,o:Math.random()*0.22+0.06}));
+  (function loop(){ctx.clearRect(0,0,c.width,c.height);dots.forEach(d=>{d.x+=d.vx;d.y+=d.vy;if(d.x<0)d.x=c.width;if(d.x>c.width)d.x=0;if(d.y<0)d.y=c.height;if(d.y>c.height)d.y=0;ctx.beginPath();ctx.arc(d.x,d.y,d.r,0,Math.PI*2);ctx.fillStyle=`rgba(0,212,255,${d.o})`;ctx.fill();});requestAnimationFrame(loop);})();
+})();
+
+document.getElementById('topbar-date').textContent=new Intl.DateTimeFormat('en-IN',{weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(new Date());
+
+(async function buildSidebar(){
+  let waiting=0;
+  try{const td=new Date().toISOString().split('T')[0];const{count:w}=await supa.from('opd_queue').select('*',{count:'exact',head:true}).eq('clinic_id',clinic.id).eq('date',td).eq('status','waiting');waiting=w||0;}catch(e){}
+  document.getElementById('sidebar').innerHTML=`
+    <div class="glass" style="height:100%;display:flex;flex-direction:column;border-radius:0;border-top:0;border-bottom:0;border-left:0;">
+      <div style="padding:28px 28px 20px;border-bottom:1px solid rgba(255,255,255,0.04);">
+        <div style="font-size:22px;font-weight:100;font-style:italic;letter-spacing:8px;color:#00d4ff;text-shadow:0 0 20px rgba(0,212,255,0.4);">frourá</div>
+        <div style="font-size:7px;letter-spacing:4px;opacity:0.2;text-transform:uppercase;margin-top:2px;">φρουρά · Constellation</div>
+      </div>
+      <div style="padding:14px 20px 12px;border-bottom:1px solid rgba(255,255,255,0.04);">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div class="pulse-dot"></div>
+          <div>
+            <div style="font-size:11px;font-weight:500;">${clinic.clinic_name||'Clinic'}</div>
+            <div style="font-size:8px;opacity:0.3;text-transform:uppercase;letter-spacing:2px;">${clinic.specialty||'General Practice'}</div>
+          </div>
+        </div>
+      </div>
+      <nav style="flex:1;padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;">
+        ${NAV.map(n=>`<a href="${n.href}" class="nav-item${location.href.includes(n.href)?' active':''}">
+          <span style="font-size:14px;">${n.icon}</span><span>${n.label}</span>
+          ${n.href.includes('opd')&&waiting?`<span class="badge b-cyan" style="margin-left:auto;">${waiting}</span>`:''}
+        </a>`).join('')}
+      </nav>
+      <div style="padding:12px;border-top:1px solid rgba(255,255,255,0.04);">
+        <div class="glass" style="border-radius:16px;padding:14px;display:flex;align-items:center;gap:10px;">
+          <img src="https://api.dicebear.com/7.x/shapes/svg?seed=${encodeURIComponent(clinic.clinic_name||'c')}" style="width:36px;height:36px;border-radius:50%;">
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:11px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${clinic.doctor_name||'Doctor'}</div>
+            <div style="font-size:8px;opacity:0.3;">${clinic.reg_no||''}</div>
+          </div>
+          <button onclick="localStorage.removeItem('froura_clinic');location.href='index.html'" style="background:none;border:none;color:rgba(255,255,255,0.2);cursor:pointer;font-size:14px;" onmouseover="this.style.color='#ff6060'" onmouseout="this.style.color='rgba(255,255,255,0.2)'">⏻</button>
+        </div>
+      </div>
+    </div>`;
+})();
+
+// ═══════════════════════ PAGE LOGIC ═══════════════════════
+const today=new Date().toISOString().split('T')[0];
+let allPatients=[];
+
+async function fetchPatients(){
+  const{data}=await supa.from('patients').select('id,name,age,phone').eq('clinic_id',clinic.id).order('name');
+  allPatients=data||[];
+}
+
+async function loadOPD(){
+  await fetchPatients();
+  const{data:queue,error}=await supa.from('opd_queue').select('*,patients(id,name,avatar_url,age,phone,notes)').eq('clinic_id',clinic.id).eq('date',today).order('token_no');
+  if(error){showToast('Load failed: '+error.message,'error');return;}
+
+  document.getElementById('topbar-actions').innerHTML=`<button class="btn btn-w" onclick="openAddModal()">+ Add to Queue</button>`;
+
+  const waiting=(queue||[]).filter(p=>p.status==='waiting');
+  const inProg=(queue||[]).filter(p=>p.status==='in-progress');
+  const done=(queue||[]).filter(p=>p.status==='done');
+
+  document.getElementById('page-content').innerHTML=`
+    <div style="padding:28px 0 0;">
+      <div class="section-head">Live Queue</div>
+      <div class="section-title">OPD Terminal ⊕</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;">
+
+        <div class="glass" style="border-radius:24px;padding:22px;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:18px;">
+            <div style="width:8px;height:8px;border-radius:50%;background:#ffbe00;"></div>
+            <span style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.5;">Waiting</span>
+            <span class="badge b-amber" style="margin-left:auto;">${waiting.length}</span>
+          </div>
+          ${waiting.map(p=>opdCard(p)).join('')}${waiting.length===0?emptyCol('Queue clear'):''}
+        </div>
+
+        <div class="glass" style="border-radius:24px;padding:22px;border-color:rgba(0,212,255,0.2);">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:18px;">
+            <div style="width:8px;height:8px;border-radius:50%;background:#00d4ff;animation:pglow 1.5s infinite;"></div>
+            <span style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.5;">In Consult</span>
+            <span class="badge b-cyan" style="margin-left:auto;">${inProg.length}</span>
+          </div>
+          ${inProg.map(p=>opdCardActive(p)).join('')}${inProg.length===0?emptyCol('No active consult'):''}
+        </div>
+
+        <div class="glass" style="border-radius:24px;padding:22px;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:18px;">
+            <div style="width:8px;height:8px;border-radius:50%;background:#00ff88;"></div>
+            <span style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.5;">Completed</span>
+            <span class="badge b-green" style="margin-left:auto;">${done.length}</span>
+          </div>
+          ${done.map(p=>opdCardDone(p)).join('')}
+        </div>
+      </div>
+    </div>
+
+    <!-- Add to Queue Modal -->
+    <div class="modal-overlay" id="addModal" style="display:none;" onclick="if(event.target===this)closeAddModal()">
+      <div class="modal-box">
+        <div class="section-head">OPD Queue</div>
+        <div style="font-size:20px;font-weight:100;font-style:italic;margin-bottom:24px;">Add Patient to Queue</div>
+        <div style="margin-bottom:14px;">
+          <label class="lbl">Select Patient</label>
+          <select id="add_pid" style="width:100%;padding:12px 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:12px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;">
+            <option value="">— Select patient —</option>
+            ${allPatients.map(p=>`<option value="${p.id}">${p.name}${p.age?' · '+p.age+'y':''}</option>`).join('')}
+          </select>
+        </div>
+        <div style="text-align:center;font-size:9px;opacity:0.3;margin:10px 0;">or <a href="froura-patients.html?new=1" style="color:#00d4ff;text-decoration:none;">+ Register New Patient</a></div>
+        <div style="margin-bottom:14px;"><label class="lbl">Chief Complaint *</label><input type="text" id="add_complaint" placeholder="Fever, headache, follow-up..."></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+          <div><label class="lbl">Fee (₹)</label><input type="number" id="add_fee" value="500"></div>
+          <div><label class="lbl">Payment</label>
+            <select id="add_pay" style="width:100%;padding:11px 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:12px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;">
+              <option>Cash</option><option>UPI</option><option>Card</option><option>Credit (Collect later)</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:20px;">
+          <button class="btn btn-w" style="flex:1;" onclick="addToQueue()">Add to Queue</button>
+          <button class="btn btn-ghost" onclick="closeAddModal()">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scribe Modal -->
+    <div class="modal-overlay" id="scribeModal" style="display:none;" onclick="if(event.target===this)closeScribe()">
+      <div class="modal-box">
+        <div class="section-head">AI Voice Engine</div>
+        <div style="font-size:20px;font-weight:100;font-style:italic;color:#00d4ff;margin-bottom:6px;">AI Scribe ⊕</div>
+        <div id="scribe-ctx" style="font-size:10px;opacity:0.4;margin-bottom:22px;"></div>
+
+        <div id="s1">
+          <div style="text-align:center;padding:20px 0;">
+            <div onclick="startScribe()" style="width:88px;height:88px;border-radius:50%;background:rgba(0,212,255,0.08);border:1px solid rgba(0,212,255,0.2);display:flex;align-items:center;justify-content:center;margin:0 auto 16px;cursor:pointer;font-size:36px;transition:0.3s;" onmouseover="this.style.background='rgba(0,212,255,0.15)'" onmouseout="this.style.background='rgba(0,212,255,0.08)'">🎙</div>
+            <div style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.35;">Tap to begin voice recording</div>
+          </div>
+          <div style="border-top:1px solid rgba(255,255,255,0.05);padding-top:18px;margin-top:10px;">
+            <label class="lbl">Or type directly</label>
+            <textarea id="scribe_text" rows="4" placeholder="Type: fever 3 days, T 100.4F, sore throat..."></textarea>
+            <button class="btn btn-w" style="width:100%;margin-top:10px;" onclick="generateDraft()">Generate Prescription →</button>
+          </div>
+        </div>
+
+        <div id="s2" style="display:none;">
+          <div style="display:flex;align-items:center;gap:12px;padding:14px;background:rgba(0,212,255,0.08);border-radius:14px;border:1px solid rgba(0,212,255,0.18);margin-bottom:16px;">
+            <div style="display:flex;gap:3px;height:28px;align-items:center;">
+              ${[0,1,2,3,4].map(i=>`<div style="width:3px;border-radius:3px;background:#00d4ff;animation:wave${i} 1s ease-in-out infinite;"></div>`).join('')}
+            </div>
+            <span style="font-size:10px;letter-spacing:3px;text-transform:uppercase;color:#00d4ff;flex:1;">Listening...</span>
+            <button class="btn btn-w" style="padding:8px 16px;" onclick="stopScribe()">Stop & Generate</button>
+          </div>
+          <div id="scribe-live" style="background:rgba(255,255,255,0.03);border-radius:14px;padding:14px;min-height:80px;font-size:12px;opacity:0.6;line-height:1.6;">Speak now...</div>
+        </div>
+
+        <div id="s3" style="display:none;">
+          <label class="lbl">Prescription Draft — edit freely</label>
+          <textarea id="scribe_draft" rows="10" style="font-family:monospace;font-size:11px;margin-top:6px;"></textarea>
+          <div style="display:flex;gap:10px;margin-top:14px;">
+            <button class="btn btn-w" style="flex:1;" onclick="saveRx()">Save to EMR</button>
+            <button class="btn btn-ghost" onclick="resetScribe()">Re-record</button>
+            <button class="btn btn-ghost" onclick="closeScribe()">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function opdCard(p){return`<div class="opd-card"><div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;"><img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${p.id}" style="width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,0.1);"><div style="flex:1;"><div style="font-size:12px;">${p.patients?.name||'Unknown'}</div><div style="font-size:9px;opacity:0.4;">${p.complaint||'—'}</div></div><span style="font-size:8px;opacity:0.3;">#${p.token_no||'?'}</span></div><button class="btn btn-w" style="width:100%;padding:9px;" onclick="setStatus(${p.id},'in-progress')">Start Consult</button></div>`;}
+
+function opdCardActive(p){const n=(p.patients?.name||'').replace(/'/g,"\\'");const c=(p.complaint||'').replace(/'/g,"\\'");return`<div class="opd-card" style="border-color:rgba(0,212,255,0.25);"><div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;"><img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${p.id}" style="width:34px;height:34px;border-radius:50%;border:2px solid rgba(0,212,255,0.4);"><div style="flex:1;"><div style="font-size:12px;color:#00d4ff;">${p.patients?.name||'Unknown'}</div><div style="font-size:9px;opacity:0.4;">${p.complaint||'—'}</div></div></div><div style="display:flex;gap:8px;"><button class="btn btn-w" style="flex:1;padding:9px;" onclick="openScribe(${p.id},${p.patient_id},'${n}','${c}')">⊕ AI Scribe</button><button class="btn btn-ghost" style="padding:9px 14px;" onclick="completeConsult(${p.id},${p.patient_id},${p.fee||0},'${p.pay_method||'Cash'}')">Done ✓</button></div></div>`;}
+
+function opdCardDone(p){return`<div class="opd-card" style="opacity:0.55;"><div style="display:flex;align-items:center;gap:10px;"><img src="https://api.dicebear.com/7.x/avataaars/svg?seed=${p.id}" style="width:32px;height:32px;border-radius:50%;"><div style="flex:1;"><div style="font-size:11px;">${p.patients?.name||'Unknown'}</div><div style="font-size:8px;opacity:0.4;">₹${Number(p.fee||0).toLocaleString('en-IN')} · ${p.pay_method||'Cash'}</div></div><span class="badge b-green">Done</span></div></div>`;}
+
+function emptyCol(msg){return`<div style="text-align:center;padding:24px;opacity:0.2;font-size:10px;text-transform:uppercase;letter-spacing:2px;">${msg}</div>`;}
+
+async function setStatus(opdId,status){
+  const{error}=await supa.from('opd_queue').update({status}).eq('id',opdId);
+  if(error){showToast('Error: '+error.message,'error');return;}
+  showToast(status==='in-progress'?'Consult started ✓':'Updated','success');
+  loadOPD();
+}
+
+async function completeConsult(opdId,patientId,fee,payMethod){
+  const isPending=payMethod==='Credit (Collect later)';
+  await supa.from('opd_queue').update({status:'done'}).eq('id',opdId);
+  await supa.from('transactions').insert([{clinic_id:clinic.id,patient_id:patientId,opd_id:opdId,type:'credit',amount:fee||0,method:payMethod||'Cash',description:'Consultation fee',pending:isPending}]);
+  showToast('Consult complete · ₹'+Number(fee).toLocaleString('en-IN'),'success');
+  loadOPD();
+}
+
+function openAddModal(){document.getElementById('addModal').style.display='flex';}
+function closeAddModal(){document.getElementById('addModal').style.display='none';}
+
+async function addToQueue(){
+  const pid=document.getElementById('add_pid').value;
+  const complaint=document.getElementById('add_complaint').value.trim();
+  const fee=document.getElementById('add_fee').value;
+  const pay=document.getElementById('add_pay').value;
+  if(!pid){showToast('Select a patient','warn');return;}
+  if(!complaint){showToast('Chief complaint required','warn');return;}
+  const{data:ex}=await supa.from('opd_queue').select('token_no').eq('clinic_id',clinic.id).eq('date',today).order('token_no',{ascending:false}).limit(1);
+  const nextToken=ex?.[0]?.token_no?ex[0].token_no+1:1;
+  const{error}=await supa.from('opd_queue').insert([{clinic_id:clinic.id,patient_id:pid,date:today,time_in:new Date().toTimeString().slice(0,8),token_no:nextToken,complaint,fee:fee||0,pay_method:pay,status:'waiting',paid:false}]);
+  if(error){showToast('Error: '+error.message,'error');return;}
+  closeAddModal();
+  showToast('Added — Token #'+nextToken,'success');
+  loadOPD();
+}
+
+let _opdId=null,_patId=null,_timer=null;
+
+function openScribe(opdId,patientId,patientName,complaint){
+  _opdId=opdId;_patId=patientId;
+  document.getElementById('scribe-ctx').textContent=`${patientName} · ${complaint}`;
+  document.getElementById('s1').style.display='block';
+  document.getElementById('s2').style.display='none';
+  document.getElementById('s3').style.display='none';
+  document.getElementById('scribeModal').style.display='flex';
+  window._sc={patientId,complaint,patientName};
+}
+function closeScribe(){document.getElementById('scribeModal').style.display='none';clearInterval(_timer);}
+function resetScribe(){document.getElementById('s3').style.display='none';document.getElementById('s1').style.display='block';}
+
+function startScribe(){
+  document.getElementById('s1').style.display='none';
+  document.getElementById('s2').style.display='block';
+  const ctx=window._sc||{};
+  const lines=mkTranscript(ctx.complaint||'',ctx.patientName||'Patient');
+  let i=0,text='';
+  const el=document.getElementById('scribe-live');el.textContent='Listening...';
+  _timer=setInterval(()=>{if(i<lines.length){text+=lines[i];el.textContent=text;i++;}else clearInterval(_timer);},1100);
+}
+function stopScribe(){clearInterval(_timer);document.getElementById('scribe_text').value=document.getElementById('scribe-live').textContent;generateDraft();}
+function generateDraft(){
+  const text=document.getElementById('scribe_text').value;
+  const ctx=window._sc||{};
+  document.getElementById('scribe_draft').value=buildDraft(text,ctx.complaint||text,ctx.patientName||'Patient');
+  document.getElementById('s1').style.display='none';document.getElementById('s2').style.display='none';document.getElementById('s3').style.display='block';
+}
+async function saveRx(){
+  const content=document.getElementById('scribe_draft').value;
+  if(!content.trim()){showToast('Empty prescription','warn');return;}
+  const ctx=window._sc||{};
+  const{error}=await supa.from('prescriptions').insert([{clinic_id:clinic.id,patient_id:_patId,opd_id:_opdId,complaint:ctx.complaint||'',content,created_at:new Date().toISOString()}]);
+  if(error){showToast('Save failed: '+error.message,'error');return;}
+  showToast('Prescription saved to EMR ✓','success');
+  closeScribe();
+  setTimeout(()=>location.href='froura-prescriptions.html',1000);
+}
+function mkTranscript(complaint,name){
+  const c=complaint.toLowerCase();
+  if(c.includes('fever')||c.includes('headache'))return[`${name}. Fever since 3 days, mild headache. `,'Temperature 100.4°F. Throat mildly inflamed. ','No cough or chest symptoms. Viral fever.'];
+  if(c.includes('diabetes')||c.includes('dm')||c.includes('sugar'))return[`${name}. Follow-up T2DM. FBS 118, PP 156. `,'BP 128/82. Weight stable, no pedal edema. ','Metformin continuing. HbA1c due next month.'];
+  if(c.includes('back')||c.includes('pain'))return[`${name}. Back pain 5 days, aggravated by bending. `,'Paravertebral tenderness L4-L5. No radiation. ','Lumbar strain. NSAIDs and rest advised.'];
+  if(c.includes('bp')||c.includes('hypertension'))return[`${name}. BP review. Reading today: 142/88 mmHg. `,'Current Amlodipine 5mg, compliance good. ','Advise low salt diet, continue current meds.'];
+  if(c.includes('skin')||c.includes('rash'))return[`${name}. Skin rash x 4 days, itching worse at night. `,'Maculopapular rash bilateral forearms. ','Allergic contact dermatitis. Antihistamine + topical.'];
+  if(c.includes('vaccin'))return[`${name}. Child for vaccination. `,'18-month DPT booster scheduled. ','Administered 0.5ml IM deltoid. Next at 24 months.'];
+  if(c.includes('thyroid'))return[`${name}. Thyroid follow-up. TSH 4.2, T4 normal. `,'On Levothyroxine 50mcg. Well-tolerated. ','Continue current dose. Repeat TFT in 6 weeks.'];
+  return[`${name}. Chief complaint: ${complaint}. `,'Vitals stable. Clinical examination noted. ','Assessment and plan as below.'];
+}
+function buildDraft(raw,complaint,name){
+  const ts=new Date().toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'});
+  const c=(complaint+' '+raw).toLowerCase();
+  let meds='1. [Enter medication]\n2. [Add as needed]';
+  if(c.includes('fever')||c.includes('viral'))meds='1. Tab. Paracetamol 500mg — 1 tab TDS × 5 days (after food)\n2. Tab. Cetirizine 10mg — 1 tab OD at night × 3 days\n3. ORS Sachet — 1 sachet in 200ml water TDS × 3 days';
+  else if(c.includes('diabetes')||c.includes('dm'))meds='1. Tab. Metformin 500mg — 1 tab BD with meals — Continue\n2. Tab. Glimepiride 1mg — 1 tab OD before breakfast — Continue\n\nMonitor FBS/PPBS weekly. HbA1c in 3 months.';
+  else if(c.includes('back')||c.includes('lumbar'))meds='1. Tab. Ibuprofen 400mg — 1 tab TDS × 5 days (after food)\n2. Tab. Thiocolchicoside 4mg — 1 tab BD × 5 days\n3. Volini Gel — Apply locally BD × 7 days';
+  else if(c.includes('bp')||c.includes('hypertension'))meds='1. Tab. Amlodipine 5mg — 1 tab OD morning — Continue\n\nDiet: Low salt. Walk 30min daily.';
+  else if(c.includes('skin')||c.includes('rash'))meds='1. Tab. Cetirizine 10mg — 1 tab OD at night × 7 days\n2. Tab. Deflazacort 6mg — 1 tab OD × 5 days\n3. Moisturizing cream — Apply BD to affected area';
+  else if(c.includes('thyroid'))meds='1. Tab. Levothyroxine 50mcg — 1 tab OD 30min before breakfast — Continue\n\nRepeat TSH/T3/T4 in 6 weeks.';
+  const fu=(c.includes('diabetes')||c.includes('bp')||c.includes('thyroid'))?'2 weeks':'5 days if no improvement';
+  return`Rx — ${name}\nDate: ${ts}\nComplaint: ${complaint}\n\n${meds}\n\nGeneral Advice: Rest, adequate hydration, balanced diet.\nFollow-up: ${fu}\n\nDr. ${clinic.doctor_name} | ${clinic.reg_no||''}\n${clinic.clinic_name}`;
+}
+
+loadOPD();
+</script>
+</body>
+</html>

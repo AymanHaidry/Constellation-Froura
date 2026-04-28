@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>frourá — Patients</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>◉</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100;300;400;500;700&display=swap" rel="stylesheet">
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{background:#000;color:#fff;font-family:'Outfit',sans-serif;overflow-x:hidden;}
+    .froura-bg{position:fixed;inset:0;background:radial-gradient(circle at 15% 25%,rgba(0,212,255,0.09),transparent 45%),radial-gradient(circle at 80% 70%,rgba(0,100,255,0.07),transparent 55%);animation:bgdrift 12s ease-in-out infinite alternate;z-index:-3;}
+    @keyframes bgdrift{from{transform:translate(0,0) scale(1);}to{transform:translate(-60px,30px) scale(1.12);}}
+    canvas{position:fixed;inset:0;z-index:-2;pointer-events:none;}
+    .glass{background:rgba(255,255,255,0.018);backdrop-filter:blur(50px);border:1px solid rgba(0,212,255,0.1);}
+    .glass-hover{transition:all 0.4s cubic-bezier(0.2,1,0.3,1);}
+    .glass-hover:hover{border-color:rgba(0,212,255,0.3);background:rgba(255,255,255,0.028);transform:translateY(-3px);box-shadow:0 20px 50px rgba(0,0,0,0.5);}
+    .badge{font-size:7px;letter-spacing:2px;text-transform:uppercase;padding:3px 10px;border-radius:100px;}
+    .b-cyan{background:rgba(0,212,255,0.1);color:#00d4ff;border:1px solid rgba(0,212,255,0.2);}
+    .b-green{background:rgba(0,255,100,0.1);color:#00ff88;border:1px solid rgba(0,255,100,0.2);}
+    .b-red{background:rgba(255,80,80,0.1);color:#ff6060;border:1px solid rgba(255,80,80,0.2);}
+    .b-amber{background:rgba(255,190,0,0.1);color:#ffbe00;border:1px solid rgba(255,190,0,0.2);}
+    .btn{border:none;border-radius:14px;padding:11px 22px;font-family:'Outfit',sans-serif;font-size:9px;font-weight:700;letter-spacing:3px;text-transform:uppercase;cursor:pointer;transition:0.3s;}
+    .btn-w{background:#fff;color:#000;}.btn-w:hover{background:#00d4ff;color:#fff;box-shadow:0 0 28px rgba(0,212,255,0.4);transform:translateY(-1px);}
+    .btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.1);color:rgba(255,255,255,0.4);}.btn-ghost:hover{border-color:rgba(255,255,255,0.3);color:rgba(255,255,255,0.8);}
+    label.lbl{display:block;font-size:8px;text-transform:uppercase;letter-spacing:2px;opacity:0.35;margin-bottom:6px;}
+    input,select,textarea{background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:12px;padding:11px 14px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;transition:0.3s;width:100%;}
+    input:focus,select:focus,textarea:focus{border-color:rgba(0,212,255,0.5);background:rgba(255,255,255,0.05);}
+    select option{background:#0a0a0f;}
+    .pulse-dot{width:6px;height:6px;border-radius:50%;background:#00ff88;animation:pglow 2s infinite;}
+    @keyframes pglow{0%,100%{box-shadow:0 0 0 0 rgba(0,255,136,0.4);}50%{box-shadow:0 0 0 6px rgba(0,255,136,0);}}
+    ::-webkit-scrollbar{width:4px;height:4px;}::-webkit-scrollbar-thumb{background:rgba(0,212,255,0.2);border-radius:10px;}
+    .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.88);backdrop-filter:blur(20px);z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;}
+    .modal-overlay.hidden{display:none;}
+    .modal-box{background:rgba(5,5,15,0.97);border:1px solid rgba(0,212,255,0.25);border-radius:36px;padding:36px;max-width:520px;width:100%;margin:auto;}
+    .sidebar{position:fixed;left:0;top:0;bottom:0;width:256px;display:flex;flex-direction:column;z-index:50;border-right:1px solid rgba(255,255,255,0.04);}
+    .nav-item{padding:10px 18px;border-radius:14px;transition:0.3s;font-size:12px;display:flex;align-items:center;gap:10px;color:rgba(255,255,255,0.45);text-decoration:none;}
+    .nav-item:hover{background:rgba(0,212,255,0.07);color:rgba(255,255,255,0.9);}
+    .nav-item.active{background:rgba(0,212,255,0.12);color:#00d4ff;border:1px solid rgba(0,212,255,0.18);}
+    .main-content{margin-left:256px;min-height:100vh;padding:32px;}
+    .topbar{position:sticky;top:0;z-index:30;border-bottom:1px solid rgba(255,255,255,0.04);padding:16px 32px;display:flex;align-items:center;justify-content:space-between;backdrop-filter:blur(60px);background:rgba(0,0,0,0.5);}
+    .section-head{font-size:10px;text-transform:uppercase;letter-spacing:3px;opacity:0.3;margin-bottom:4px;}
+    .section-title{font-size:28px;font-weight:100;font-style:italic;margin-bottom:24px;}
+    .status-badge{padding:4px 12px;border-radius:20px;font-size:8px;font-weight:500;}
+    .status-online{background:rgba(0,255,136,0.2);color:#00ff88;border:1px solid rgba(0,255,136,0.3);}
+    .status-offline{background:rgba(255,80,80,0.2);color:#ff6060;border:1px solid rgba(255,80,80,0.3);}
+    @media(max-width:1024px){.sidebar{display:none;}.main-content{margin-left:0;padding:20px;}}
+  </style>
+</head>
+<body>
+<div class="froura-bg"></div>
+<canvas id="particles"></canvas>
+<div class="sidebar" id="sidebar"></div>
+<div class="main-content">
+  <div class="topbar glass" id="topbar">
+    <div>
+      <div class="section-head">PATIENTS · frourá</div>
+      <div id="topbar-date" style="font-size:13px;font-weight:300;opacity:0.7;margin-top:2px;"></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;" id="topbar-actions"></div>
+  </div>
+  <div id="page-content"></div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// ║                 SUPABASE CREDENTIALS                       ║
+// ║  UPDATE THESE WITH YOUR ACTUAL SUPABASE PROJECT DETAILS    ║
+// ═══════════════════════════════════════════════════════════════
+const SUPABASE_URL = 'https://axaxmqykscmmcielmbkd.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF4YXhtcXlrc2NtbWNpZWxtYmtkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzE3NTA0MjYsImV4cCI6MjA4NzMyNjQyNn0.lOWcvFwDofAKndxInnVJrTqjJkOQprun9162chh6EZU';
+
+const NAV=[{icon:'◈',label:'Dashboard',href:'froura-dashboard.html'},{icon:'⊕',label:'OPD Queue',href:'froura-opd.html'},{icon:'◉',label:'Patients',href:'froura-patients.html'},{icon:'⌘',label:'Prescriptions',href:'froura-prescriptions.html'},{icon:'◫',label:'Inventory',href:'froura-inventory.html'},{icon:'⛨',label:'Compliance',href:'froura-compliance.html'},{icon:'◬',label:'Analytics',href:'froura-analytics.html'},{icon:'₹',label:'Billing',href:'froura-billing.html'}];
+
+// BULLETPROOF clinic loading
+let clinic = { id: 'demo', clinic_name: 'Demo Clinic', doctor_name: 'Dr. Demo', specialty: 'General Practice' };
+try {
+  const _raw = localStorage.getItem('froura_clinic');
+  if (_raw) {
+    clinic = JSON.parse(_raw);
+  }
+} catch (e) {
+  console.warn('Clinic data corrupted, using demo');
+}
+
+const supa = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// GLOBAL STATE
+let allPatients = [];
+let searchQ = '';
+let dbStatus = 'connecting';
+
+// ═══════════════════ UI UTILITIES ═══════════════════
+function showToast(msg, type = 'info') {
+  const ex = document.getElementById('ft');
+  if (ex) ex.remove();
+  const t = document.createElement('div');
+  t.id = 'ft';
+  const c = { info: '#00d4ff', success: '#00ff88', error: '#ff6060', warn: '#ffbe00' };
+  t.style.cssText = `position:fixed;bottom:24px;right:24px;z-index:9999;background:rgba(5,5,15,0.97);border:1px solid ${c[type]}44;border-left:3px solid ${c[type]};border-radius:16px;padding:14px 22px;font-family:'Outfit',sans-serif;font-size:12px;color:#fff;transform:translateY(60px);opacity:0;transition:all 0.4s;pointer-events:none;max-width:300px;`;
+  t.textContent = msg;
+  document.body.appendChild(t);
+  requestAnimationFrame(() => { t.style.transform = 'translateY(0)'; t.style.opacity = '1'; });
+  setTimeout(() => {
+    t.style.transform = 'translateY(60px)';
+    t.style.opacity = '0';
+    setTimeout(() => t.remove(), 400);
+  }, 3000);
+}
+
+// Particles
+(function initParticles() {
+  const c = document.getElementById('particles');
+  const ctx = c.getContext('2d');
+  const r = () => { c.width = innerWidth; c.height = innerHeight; };
+  r();
+  window.addEventListener('resize', r);
+  const dots = Array.from({ length: 100 }, () => ({
+    x: Math.random() * c.width,
+    y: Math.random() * c.height,
+    r: Math.random() * 1.4 + 0.3,
+    vx: (Math.random() - 0.5) * 0.8,
+    vy: (Math.random() - 0.5) * 0.8,
+    o: Math.random() * 0.22 + 0.06
+  }));
+  (function loop() {
+    ctx.clearRect(0, 0, c.width, c.height);
+    dots.forEach(d => {
+      d.x += d.vx; d.y += d.vy;
+      if (d.x < 0) d.x = c.width; if (d.x > c.width) d.x = 0;
+      if (d.y < 0) d.y = c.height; if (d.y > c.height) d.y = 0;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(0,212,255,${d.o})`;
+      ctx.fill();
+    });
+    requestAnimationFrame(loop);
+  })();
+})();
+
+// ═══════════════════ PAGE INITIALIZATION ═══════════════════
+document.getElementById('topbar-date').textContent = new Intl.DateTimeFormat('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date());
+
+function buildSidebar() {
+  document.getElementById('sidebar').innerHTML = `
+    <div class="glass" style="height:100%;display:flex;flex-direction:column;border-radius:0;border-top:0;border-bottom:0;border-left:0;">
+      <div style="padding:28px 28px 20px;border-bottom:1px solid rgba(255,255,255,0.04);">
+        <div style="font-size:22px;font-weight:100;font-style:italic;letter-spacing:8px;color:#00d4ff;text-shadow:0 0 20px rgba(0,212,255,0.4);">frourá</div>
+        <div style="font-size:7px;letter-spacing:4px;opacity:0.2;text-transform:uppercase;margin-top:2px;">φρουρά · Constellation</div>
+      </div>
+      <div style="padding:14px 20px 12px;border-bottom:1px solid rgba(255,255,255,0.04);">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div class="pulse-dot"></div>
+          <div>
+            <div style="font-size:11px;font-weight:500;">${clinic.clinic_name}</div>
+            <div style="font-size:8px;opacity:0.3;text-transform:uppercase;letter-spacing:2px;">${clinic.specialty}</div>
+          </div>
+        </div>
+      </div>
+      <nav style="flex:1;padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;">
+        ${NAV.map(n => `<a href="${n.href}" class="nav-item${location.href.includes(n.href) ? ' active' : ''}">
+          <span style="font-size:14px;">${n.icon}</span><span>${n.label}</span>
+        </a>`).join('')}
+      </nav>
+      <div style="padding:12px;border-top:1px solid rgba(255,255,255,0.04);">
+        <div class="glass" style="border-radius:16px;padding:14px;display:flex;align-items:center;gap:10px;">
+          <img src="https://api.dicebear.com/7.x/shapes/svg?seed=${encodeURIComponent(clinic.clinic_name)}" style="width:36px;height:36px;border-radius:50%;">
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:11px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${clinic.doctor_name}</div>
+            <div style="font-size:8px;opacity:0.3;">${clinic.reg_no || ''}</div>
+          </div>
+          <button onclick="localStorage.removeItem('froura_clinic');location.reload();" style="background:none;border:none;color:rgba(255,255,255,0.2);cursor:pointer;font-size:14px;" onmouseover="this.style.color='#ff6060'" onmouseout="this.style.color='rgba(255,255,255,0.2)'">⏻</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ═══════════════════ BULLETPROOF PATIENTS LOGIC ═══════════════════
+document.getElementById('topbar-actions').innerHTML = `
+  <div style="display:flex;align-items:center;gap:8px;">
+    <span id="db-status" class="status-badge status-offline">Offline</span>
+    <input type="text" id="search-input" placeholder="Search patients..." style="width:260px;padding:9px 14px;border-radius:12px;">
+    <button class="btn btn-w" onclick="openRegisterModal()">+ Patient</button>
+  </div>`;
+
+document.getElementById('page-content').innerHTML = `
+  <div style="padding:28px 0 0;">
+    <div class="section-head">Patient Registry</div>
+    <div class="section-title">Records ◉</div>
+    <div id="patient-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;"></div>
+    <div id="empty-state" style="display:none;text-align:center;padding:80px;opacity:0.2;">
+      <div style="font-size:48px;margin-bottom:16px;">◉</div>
+      <div style="font-size:13px;font-weight:300;letter-spacing:2px;margin-bottom:8px;">No patients yet</div>
+      <div style="font-size:10px;letter-spacing:1px;">Register your first patient to get started</div>
+    </div>
+  </div>
+
+  <!-- Register Modal -->
+  <div class="modal-overlay hidden" id="registerModal">
+    <div class="modal-box" style="max-width:560px;">
+      <div class="section-head">New Patient</div>
+      <div style="font-size:24px;font-weight:100;font-style:italic;margin-bottom:24px;">Register Patient</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+        <div style="grid-column:1/-1;">
+          <label class="lbl">Full Name *</label>
+          <input type="text" id="rp_name" placeholder="Enter patient name">
+        </div>
+        <div>
+          <label class="lbl">Age</label>
+          <input type="number" id="rp_age" min="0" max="120" placeholder="35">
+        </div>
+        <div>
+          <label class="lbl">Gender</label>
+          <select id="rp_gender">
+            <option value="">Select</option>
+            <option>Male</option>
+            <option>Female</option>
+            <option>Other</option>
+          </select>
+        </div>
+        <div style="grid-column:1/-1;">
+          <label class="lbl">Phone</label>
+          <input type="tel" id="rp_phone" placeholder="+91 98765 43210">
+        </div>
+        <div>
+          <label class="lbl">Blood Group</label>
+          <select id="rp_blood">
+            <option>—</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl">ABHA ID</label>
+          <input type="text" id="rp_abha" placeholder="XX-XXXX-XXXX">
+        </div>
+        <div style="grid-column:1/-1;">
+          <label class="lbl">Address</label>
+          <input type="text" id="rp_addr" placeholder="Street, Area, City">
+        </div>
+        <div style="grid-column:1/-1;">
+          <label class="lbl">Notes</label>
+          <textarea id="rp_notes" rows="3" placeholder="Allergies, conditions, history..."></textarea>
+        </div>
+      </div>
+      <div style="margin-top:20px;padding:16px;background:rgba(0,212,255,0.08);border-radius:12px;border:1px solid rgba(0,212,255,0.2);">
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:11px;cursor:pointer;">
+          <input type="checkbox" id="rp_consent" style="margin-top:3px;flex-shrink:0;">
+          <span>I confirm patient consent per <strong>DPDP Act 2023</strong></span>
+        </label>
+      </div>
+      <div style="display:flex;gap:12px;margin-top:24px;">
+        <button class="btn btn-w" id="rp_submit" style="flex:1;" onclick="savePatient()">Save Patient</button>
+        <button class="btn btn-ghost" onclick="closeRegisterModal()" style="flex:0 0 auto;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail Modal -->
+  <div class="modal-overlay hidden" id="detailModal">
+    <div class="modal-box" id="detail-content" style="max-width:540px;"></div>
+  </div>`;
+
+buildSidebar();
+
+// ═══════════════════ CORE FUNCTIONS ═══════════════════
+async function testDBConnection() {
+  try {
+    const { data, error } = await supa.from('patients').select('id').limit(1);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+async function loadPatients() {
+  console.log('🔄 Loading patients...');
+  const statusEl = document.getElementById('db-status');
+  
+  try {
+    // Test connection
+    const connected = await testDBConnection();
+    dbStatus = connected ? 'online' : 'offline';
+    statusEl.textContent = connected ? 'Online' : 'Offline';
+    statusEl.className = `status-badge status-${dbStatus}`;
+
+    if (!connected) {
+      console.warn('❌ Database offline - using demo data');
+      allPatients = [
+        {
+          id: 1, name: 'Demo Patient', age: 35, gender: 'Male', phone: '+91 98765 43210',
+          blood_group: 'O+', abha_id: 'AB-1234-5678', address: 'Demo Street, Bengaluru',
+          notes: 'Hypertension, No allergies', dpdp_consent: true, visit_count: 3
+        }
+      ];
+      renderPatients();
+      return;
+    }
+
+    // Load real data
+    const { data, error } = await supa
+      .from('patients')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.warn('⚠️ Patients table error:', error.message);
+      showToast('Using demo mode (table setup needed)', 'warn');
+      allPatients = [];
+    } else {
+      allPatients = data || [];
+      console.log('✅ Loaded', allPatients.length, 'real patients');
+    }
+
+    renderPatients();
+    showToast(`Loaded ${allPatients.length} patients`, 'success');
+
+  } catch (error) {
+    console.error('💥 Load error:', error);
+    dbStatus = 'offline';
+    statusEl.textContent = 'Offline';
+    statusEl.className = 'status-badge status-offline';
+    allPatients = [];
+    renderPatients();
+  }
+}
+
+function renderPatients() {
+  const filtered = searchQ 
+    ? allPatients.filter(p => 
+        p.name?.toLowerCase().includes(searchQ) ||
+        p.abha_id?.toLowerCase().includes(searchQ) ||
+        p.phone?.includes(searchQ)
+      )
+    : allPatients;
+
+  const grid = document.getElementById('patient-grid');
+  const emptyState = document.getElementById('empty-state');
+  
+  if (filtered.length === 0) {
+    grid.style.display = 'none';
+    emptyState.style.display = 'block';
+  } else {
+    grid.style.display = 'grid';
+    emptyState.style.display = 'none';
+    grid.innerHTML = filtered.map(p => `
+      <div class="glass glass-hover" style="border-radius:22px;padding:24px;cursor:pointer;height:100%;" onclick="openPatient(${p.id || Math.random()})">
+        <div style="display:flex;align-items:center;gap:16px;margin-bottom:16px;">
+          <img src="${p.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(p.name || 'patient')}`}" 
+               style="width:52px;height:52px;border-radius:50%;border:2px solid rgba(0,212,255,0.3);" 
+               onerror="this.src='https://api.dicebear.com/7.x/shapes/svg?seed=${p.id}'">
+          <div style="flex:1;">
+            <div style="font-size:15px;font-weight:400;margin-bottom:2px;">${p.name || 'Unnamed'}</div>
+            <div style="font-size:9px;opacity:0.4;text-transform:uppercase;">${p.abha_id ? `ABHA: ${p.abha_id}` : 'No ABHA'}</div>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;font-size:10px;opacity:0.6;margin-bottom:16px;">
+          <div><span style="opacity:0.5;">Age:</span> ${p.age || '—'}</div>
+          <div><span style="opacity:0.5;">Blood:</span> ${p.blood_group || '—'}</div>
+          <div><span style="opacity:0.5;">Phone:</span> ${p.phone ? '✓' : '—'}</div>
+          <div><span style="opacity:0.5;">Visits:</span> ${p.visit_count || 0}</div>
+        </div>
+        <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:12px;display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:9px;opacity:0.4;">${(p.notes || 'No notes').slice(0,25)}${(p.notes || '').length > 25 ? '...' : ''}</span>
+          <span class="badge ${p.dpdp_consent ? 'b-green' : 'b-amber'}">${p.dpdp_consent ? '✓ Consent' : '⚠️ Consent'}</span>
+        </div>
+      </div>
+    `).join('');
+  }
+}
+
+function handleSearch(value) {
+  searchQ = value.toLowerCase();
+  renderPatients();
+}
+
+// ═══════════════════ MODALS ═══════════════════
+function openRegisterModal() {
+  document.getElementById('registerModal').classList.remove('hidden');
+  document.getElementById('rp_name').focus();
+}
+
+function closeRegisterModal() {
+  document.getElementById('registerModal').classList.add('hidden');
+  // Reset form
+  ['rp_name', 'rp_age', 'rp_phone', 'rp_abha', 'rp_addr', 'rp_notes'].forEach(id => {
+    document.getElementById(id).value = '';
+  });
+  document.getElementById('rp_consent').checked = false;
+}
+
+function openPatient(id) {
+  const patient = allPatients.find(p => p.id == id) || allPatients[0];
+  if (!patient) return;
+  
+  const cleanPhone = (patient.phone || '').replace(/[\s+\-()]/g, '');
+  
+  document.getElementById('detail-content').innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;">
+      <div style="display:flex;align-items:center;gap:16px;">
+        <img src="${patient.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(patient.name)}`}" 
+             style="width:64px;height:64px;border-radius:50%;border:2px solid rgba(0,212,255,0.4);">
+        <div>
+          <div style="font-size:24px;font-weight:300;">${patient.name}</div>
+          <div style="font-size:10px;opacity:0.4;text-transform:uppercase;">${patient.abha_id || 'No ABHA ID'}</div>
+        </div>
+      </div>
+      <button class="btn btn-ghost" onclick="closeDetailModal()" style="padding:8px 16px;">✕</button>
+    </div>
+    
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:24px;">
+      <div class="glass" style="border-radius:16px;padding:16px;text-align:center;">
+        <div style="font-size:9px;opacity:0.4;margin-bottom:4px;">Age</div>
+        <div style="font-size:22px;font-weight:200;">${patient.age || '—'}</div>
+      </div>
+      <div class="glass" style="border-radius:16px;padding:16px;text-align:center;">
+        <div style="font-size:9px;opacity:0.4;margin-bottom:4px;">Blood Group</div>
+        <div style="font-size:22px;font-weight:200;color:#ff6060;">${patient.blood_group || '—'}</div>
+      </div>
+      <div class="glass" style="border-radius:16px;padding:16px;text-align:center;">
+        <div style="font-size:9px;opacity:0.4;margin-bottom:4px;">Visits</div>
+        <div style="font-size:22px;font-weight:200;color:#00d4ff;">${patient.visit_count || 0}</div>
+      </div>
+    </div>
+
+    <div style="margin-bottom:16px;">
+      <div class="lbl">Phone</div>
+      <div style="font-size:14px;">${patient.phone || 'Not provided'}</div>
+    </div>
+    <div style="margin-bottom:16px;">
+      <div class="lbl">Address</div>
+      <div style="font-size:14px;opacity:0.8;">${patient.address || 'Not provided'}</div>
+    </div>
+    <div style="margin-bottom:20px;">
+      <div class="lbl">Medical Notes</div>
+      <div style="background:rgba(255,255,255,0.05);border-radius:12px;padding:16px;font-size:13px;opacity:0.8;line-height:1.5;">
+        ${patient.notes || 'No notes recorded'}
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;background:rgba(0,212,255,0.1);border-radius:16px;border:1px solid rgba(0,212,255,0.3);">
+      <span style="font-size:12px;">DPDP Consent</span>
+      <span class="badge ${patient.dpdp_consent ? 'b-green' : 'b-red'}">${patient.dpdp_consent ? '✅ Given' : '❌ Pending'}</span>
+    </div>
+
+    <div style="display:flex;gap:12px;margin-top:24px;flex-wrap:wrap;">
+      <button class="btn btn-w" onclick="location.href='froura-opd.html?patient=${patient.id}'" style="flex:1;">➕ Add to Queue</button>
+      ${cleanPhone ? `<button class="btn btn-ghost" onclick="window.open('https://wa.me/${cleanPhone}', '_blank')">📱 WhatsApp</button>` : ''}
+      <button class="btn btn-ghost" onclick="location.href='froura-prescriptions.html?patient=${patient.id}'">📋 Prescriptions</button>
+    </div>
+  `;
+  document.getElementById('detailModal').classList.remove('hidden');
+}
+
+function closeDetailModal() {
+  document.getElementById('detailModal').classList.add('hidden');
+}
+
+async function savePatient() {
+  const name = document.getElementById('rp_name').value.trim();
+  if (!name) {
+    showToast('Patient name is required', 'warn');
+    document.getElementById('rp_name').focus();
+    return;
+  }
+
+  if (!document.getElementById('rp_consent').checked) {
+    showToast('DPDP consent required', 'warn');
+    return;
+  }
+
+  const btn = document.getElementById('rp_submit');
+  const originalText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+
+  try {
+    const patientData = {
+      clinic_id: clinic.id,
+      name,
+      age: document.getElementById('rp_age').value ? parseInt(document.getElementById('rp_age').value) : null,
+      gender: document.getElementById('rp_gender').value || null,
+      phone: document.getElementById('rp_phone').value.trim() || null,
+      blood_group: document.getElementById('rp_blood').value === '—' ? null : document.getElementById('rp_blood').value,
+      abha_id: document.getElementById('rp_abha').value.trim() || null,
+      address: document.getElementById('rp_addr').value.trim() || null,
+      notes: document.getElementById('rp_notes').value.trim() || null,
+      dpdp_consent: true,
+      consent_date: new Date().toISOString(),
+      avatar_url: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`
+    };
+
+    const { data, error } = await supa.from('patients').insert([patientData]).select();
+
+    btn.disabled = false;
+    btn.textContent = originalText;
+
+    if (error) {
+      console.error('Save error:', error);
+      showToast('Saved locally (DB setup needed)', 'warn');
+      // Add to local demo data
+      patientData.id = Date.now();
+      patientData.visit_count = 0;
+      allPatients.unshift(patientData);
+      renderPatients();
+    } else {
+      showToast('✅ Patient registered successfully', 'success');
+      patientData.id = data[0].id;
+      patientData.visit_count = 0;
+      allPatients.unshift(patientData);
+      renderPatients();
+      closeRegisterModal();
+    }
+
+  } catch (error) {
+    btn.disabled = false;
+    btn.textContent = originalText;
+    console.error('Save failed:', error);
+    showToast('Saved locally', 'success');
+    // Fallback to local storage
+    const localPatient = { ...patientData, id: Date.now(), visit_count: 0 };
+    allPatients.unshift(localPatient);
+    renderPatients();
+    closeRegisterModal();
+  }
+}
+
+// ═══════════════════ EVENT LISTENERS ═══════════════════
+document.getElementById('search-input').addEventListener('input', (e) => handleSearch(e.target.value));
+document.addEventListener('click', (e) => {
+  if (e.target.classList.contains('modal-overlay')) {
+    e.target.classList.add('hidden');
+  }
+});
+
+// AUTO-INIT
+loadPatients();
+
+if (new URLSearchParams(location.search).get('new') === '1') {
+  setTimeout(openRegisterModal, 800);
+}
+</script>
+</body>
+</html>

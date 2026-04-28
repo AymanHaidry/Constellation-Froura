@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>frourá — Analytics</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>◬</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="froura-config.js"></script>
+  <script src="froura-shell.js"></script>
+</head>
+<body>
+<script>
+const clinic = requireAuth();
+const supa = buildShell('Analytics', 'froura-analytics.html');
+
+async function loadAnalytics() {
+  const thirtyDaysAgo = new Date(Date.now()-30*24*60*60*1000).toISOString().split('T')[0];
+  const today = new Date().toISOString().split('T')[0];
+
+  const [
+    { data: opd30 },
+    { data: tx30 },
+    { data: patients },
+    { data: prescriptions }
+  ] = await Promise.all([
+    supa.from('opd_queue').select('date,status,complaint,fee,pay_method,patient_id').eq('clinic_id', clinic.id).gte('date', thirtyDaysAgo).order('date'),
+    supa.from('transactions').select('amount,type,method,created_at,pending').eq('clinic_id', clinic.id).gte('created_at', thirtyDaysAgo+'T00:00:00').order('created_at'),
+    supa.from('patients').select('id,visits:opd_queue(count)').eq('clinic_id', clinic.id),
+    supa.from('prescriptions').select('id,created_at').eq('clinic_id', clinic.id)
+  ]);
+
+  const allOpd = opd30||[];
+  const allTx = tx30||[];
+
+  // ── KPIs ──────────────────────────────────────────────────────────────────
+  const credits = allTx.filter(t=>t.type==='credit'&&!t.pending);
+  const avgRevPerPatient = credits.length
+    ? Math.round(credits.reduce((s,t)=>s+Number(t.amount),0)/credits.length)
+    : 0;
+  const returnPatients = (patients||[]).filter(p=>p.visits&&p.visits[0]?.count>1).length;
+  const returnRate = patients?.length ? Math.round(returnPatients/patients.length*100) : 0;
+  const totalRevenue30 = credits.reduce((s,t)=>s+Number(t.amount),0);
+  const doneToday = allOpd.filter(o=>o.date===today&&o.status==='done').length;
+
+  // ── Daily volume (last 21 days) ────────────────────────────────────────────
+  const dayBuckets = {};
+  for(let i=20;i>=0;i--) {
+    const d = new Date(Date.now()-i*24*60*60*1000).toISOString().split('T')[0];
+    dayBuckets[d] = 0;
+  }
+  allOpd.forEach(o=>{ if(dayBuckets[o.date]!==undefined) dayBuckets[o.date]++; });
+  const dayLabels = Object.keys(dayBuckets).map(d=>new Date(d).toLocaleDateString('en-IN',{day:'numeric',month:'short'}));
+  const dayVals = Object.values(dayBuckets);
+  const maxDay = Math.max(...dayVals,1);
+
+  // ── Complaint breakdown ────────────────────────────────────────────────────
+  const complaintCounts = {};
+  allOpd.forEach(o=>{
+    const k = (o.complaint||'Unknown').split(',')[0].trim();
+    complaintCounts[k] = (complaintCounts[k]||0)+1;
+  });
+  const topComplaints = Object.entries(complaintCounts).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  const maxComp = topComplaints[0]?.[1]||1;
+
+  // ── Payment method breakdown ────────────────────────────────────────────────
+  const payMethods = {};
+  credits.forEach(t=>{ payMethods[t.method]=(payMethods[t.method]||0)+Number(t.amount); });
+  const payTotal = Object.values(payMethods).reduce((s,v)=>s+v,0)||1;
+  const payBreakdown = Object.entries(payMethods).sort((a,b)=>b[1]-a[1]);
+
+  // ── Weekly revenue ─────────────────────────────────────────────────────────
+  const weekBuckets = Array(7).fill(0);
+  const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  credits.filter(t=>{
+    const d = new Date(t.created_at);
+    return (Date.now()-d.getTime()) < 7*24*60*60*1000;
+  }).forEach(t=>{
+    const dow = new Date(t.created_at).getDay();
+    weekBuckets[dow===0?6:dow-1] += Number(t.amount);
+  });
+  const maxWeek = Math.max(...weekBuckets,1);
+  const todayIdx = new Date().getDay()===0?6:new Date().getDay()-1;
+
+  document.getElementById('page-content').innerHTML = `
+    <div style="padding:28px 0 0;">
+      <div class="section-head">Performance Intelligence</div>
+      <div class="section-title">Analytics Terminal ◬</div>
+
+      <!-- KPIs -->
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px;">
+        <div class="stat-card text-center">
+          <div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:8px;">Avg Rev / Patient</div>
+          <div style="font-size:2.2rem;font-weight:100;color:#00d4ff;">₹${avgRevPerPatient.toLocaleString('en-IN')}</div>
+          <div style="font-size:8px;opacity:0.25;margin-top:6px;">last 30 days</div>
+        </div>
+        <div class="stat-card">
+          <div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:8px;">Return Rate</div>
+          <div style="font-size:2.2rem;font-weight:100;color:#00ff88;">${returnRate}<span style="font-size:1.2rem;">%</span></div>
+          <div style="font-size:8px;opacity:0.25;margin-top:6px;">patients with 2+ visits</div>
+        </div>
+        <div class="stat-card">
+          <div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:8px;">30-Day Revenue</div>
+          <div style="font-size:2.2rem;font-weight:100;color:#00d4ff;">₹${(totalRevenue30/100000).toFixed(1)}<span style="font-size:1.2rem;">L</span></div>
+          <div style="font-size:8px;opacity:0.25;margin-top:6px;">${allOpd.length} consultations</div>
+        </div>
+        <div class="stat-card">
+          <div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:8px;">Prescriptions</div>
+          <div style="font-size:2.2rem;font-weight:100;color:#ffbe00;">${(prescriptions||[]).length}</div>
+          <div style="font-size:8px;opacity:0.25;margin-top:6px;">total EMR records</div>
+        </div>
+      </div>
+
+      <!-- 21-day volume chart -->
+      <div class="glass" style="border-radius:24px;padding:28px;margin-bottom:20px;">
+        <div style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:6px;">Patient Volume</div>
+        <div style="font-size:18px;font-weight:300;margin-bottom:20px;">21-Day Trend</div>
+        <div style="display:flex;align-items:flex-end;gap:6px;height:140px;position:relative;">
+          ${dayVals.map((v,i)=>`
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;" title="${dayLabels[i]}: ${v} patients">
+              <div style="width:100%;border-radius:4px 4px 0 0;background:rgba(0,212,255,${0.08+(v/maxDay)*0.7});height:${v?Math.round(v/maxDay*100):4}%;min-height:4px;transition:0.5s;position:relative;cursor:default;">
+                <div style="position:absolute;bottom:calc(100%+4px);left:50%;transform:translateX(-50%);background:rgba(5,5,15,0.9);border:1px solid rgba(0,212,255,0.2);border-radius:8px;padding:4px 8px;font-size:9px;white-space:nowrap;opacity:0;transition:0.2s;pointer-events:none;" class="tooltip">${v} pts</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:7px;opacity:0.2;margin-top:8px;">
+          <span>${dayLabels[0]}</span>
+          <span>${dayLabels[6]}</span>
+          <span>${dayLabels[13]}</span>
+          <span>${dayLabels[20]}</span>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;">
+
+        <!-- Top Complaints -->
+        <div class="glass" style="border-radius:24px;padding:24px;">
+          <div style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:18px;">Top Complaints</div>
+          ${topComplaints.length===0?'<div style="opacity:0.2;text-align:center;padding:20px;font-size:11px;">No data yet</div>':''}
+          ${topComplaints.map(([name,count])=>`
+            <div style="margin-bottom:12px;">
+              <div style="display:flex;justify-content:space-between;font-size:9px;margin-bottom:5px;">
+                <span style="opacity:0.6;">${name}</span>
+                <span style="color:#00d4ff;">${count}</span>
+              </div>
+              <div class="progress-bar"><div class="progress-fill" style="width:${Math.round(count/maxComp*100)}%;background:#00d4ff44;"></div></div>
+            </div>
+          `).join('')}
+        </div>
+
+        <!-- Weekly Revenue Chart -->
+        <div class="glass" style="border-radius:24px;padding:24px;">
+          <div style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:6px;">Weekly Revenue</div>
+          <div style="font-size:18px;font-weight:300;margin-bottom:16px;">₹${weekBuckets.reduce((s,v)=>s+v,0).toLocaleString('en-IN')}</div>
+          <div style="display:flex;align-items:flex-end;gap:6px;height:100px;">
+            ${weekBuckets.map((v,i)=>`
+              <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;" title="${days[i]}: ₹${v.toLocaleString('en-IN')}">
+                <div style="width:100%;border-radius:4px 4px 0 0;background:${i===todayIdx?'rgba(0,212,255,0.75)':'rgba(255,255,255,0.07)'};height:${v?Math.round(v/maxWeek*100):5}%;min-height:4px;"></div>
+                <div style="font-size:7px;opacity:0.3;">${days[i]}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Payment Methods -->
+        <div class="glass" style="border-radius:24px;padding:24px;">
+          <div style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:18px;">Payment Methods</div>
+          ${payBreakdown.length===0?'<div style="opacity:0.2;text-align:center;padding:20px;font-size:11px;">No data yet</div>':''}
+          ${payBreakdown.map(([method,amount])=>`
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;background:rgba(255,255,255,0.03);border-radius:12px;margin-bottom:8px;">
+              <span style="font-size:12px;">${method}</span>
+              <div style="text-align:right;">
+                <div style="font-size:12px;color:#00d4ff;">₹${amount.toLocaleString('en-IN')}</div>
+                <div style="font-size:8px;opacity:0.35;">${Math.round(amount/payTotal*100)}%</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+    <style>
+      div:hover .tooltip { opacity:1!important; }
+    </style>
+  `;
+}
+
+loadAnalytics();
+</script>
+</body>
+</html>

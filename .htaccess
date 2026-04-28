@@ -1,0 +1,15 @@
+RewriteEngine On
+
+# 1. Redirect /file.html to /file (External Redirect)
+# This forces the browser to remove .html from the URL bar
+RewriteCond %{THE_REQUEST} /([^.]+)\.html [NC]
+RewriteRule ^ /%1 [L,R=301]
+
+# 2. Map /file back to /file.html (Internal Rewrite)
+# This tells the server to look for the HTML file behind the scenes
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME}\.html -f
+RewriteRule ^(.*)$ $1.html [NC,L]
+
+# 3. Special rule for index
+RewriteRule ^index$ / [L,R=301]

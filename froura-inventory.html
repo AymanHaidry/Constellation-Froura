@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>frourá — Inventory</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>◫</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="froura-config.js"></script>
+  <script src="froura-shell.js"></script>
+</head>
+<body>
+<script>
+const clinic = requireAuth();
+const supa = buildShell('Inventory', 'froura-inventory.html');
+
+async function loadInventory() {
+  const { data, error } = await supa
+    .from('inventory_with_pct')
+    .select('*')
+    .eq('clinic_id', clinic.id)
+    .order('stock_pct');
+
+  if (error) { showToast('Load error: '+error.message,'error'); return; }
+  const inv = data || [];
+
+  const critical = inv.filter(m=>m.stock_pct<20);
+  const low = inv.filter(m=>m.stock_pct>=20&&m.stock_pct<40);
+  const expiringSoon = inv.filter(m=>{
+    if(!m.expiry_date) return false;
+    const days = Math.round((new Date(m.expiry_date)-new Date())/(1000*60*60*24));
+    return days>=0 && days<30;
+  });
+
+  document.getElementById('topbar-actions').innerHTML = `<button class="btn btn-w" onclick="openAddModal()">+ Add Stock</button>`;
+
+  document.getElementById('page-content').innerHTML = `
+    <div style="padding:28px 0 0;">
+      <div class="section-head">Stock Control</div>
+      <div class="section-title">Inventory Guard ◫</div>
+
+      <!-- Summary cards -->
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px;">
+        <div class="stat-card"><div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:8px;">Total Items</div><div style="font-size:2.2rem;font-weight:100;color:#00d4ff;">${inv.length}</div></div>
+        <div class="stat-card"><div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:8px;">Critical (&lt;20%)</div><div style="font-size:2.2rem;font-weight:100;color:#ff6060;">${critical.length}</div></div>
+        <div class="stat-card"><div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:8px;">Low (&lt;40%)</div><div style="font-size:2.2rem;font-weight:100;color:#ffbe00;">${low.length}</div></div>
+        <div class="stat-card"><div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:8px;">Expiring ≤30d</div><div style="font-size:2.2rem;font-weight:100;color:#ffbe00;">${expiringSoon.length}</div></div>
+      </div>
+
+      <!-- Table -->
+      <div class="glass" style="border-radius:24px;padding:24px;">
+        <div style="display:grid;grid-template-columns:2fr 1.2fr 1.2fr 1.6fr 1fr 80px;gap:12px;font-size:8px;text-transform:uppercase;letter-spacing:2px;opacity:0.25;padding-bottom:14px;border-bottom:1px solid rgba(255,255,255,0.05);margin-bottom:8px;">
+          <span>Medicine</span><span>Batch</span><span>Expiry</span><span>Stock Level</span><span>Status</span><span></span>
+        </div>
+        ${inv.map(m => {
+          const daysLeft = m.expiry_date ? Math.round((new Date(m.expiry_date)-new Date())/(1000*60*60*24)) : null;
+          const expiryStr = m.expiry_date ? new Date(m.expiry_date).toLocaleDateString('en-IN',{month:'short',year:'numeric'}) : '—';
+          const expiryColor = daysLeft!==null && daysLeft<30 ? '#ff6060' : 'rgba(255,255,255,0.45)';
+          return `
+          <div style="display:grid;grid-template-columns:2fr 1.2fr 1.2fr 1.6fr 1fr 80px;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid rgba(255,255,255,0.04);transition:0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.02)'" onmouseout="this.style.background='transparent'">
+            <div><div style="font-size:12px;">${m.name}</div><div style="font-size:8px;opacity:0.3;margin-top:2px;">${m.unit||'unit'}</div></div>
+            <div style="font-size:9px;opacity:0.4;font-family:monospace;">${m.batch_no||'—'}</div>
+            <div style="font-size:9px;color:${expiryColor};">${expiryStr}${daysLeft!==null&&daysLeft<30?' ⚠':''}</div>
+            <div>
+              <div class="progress-bar"><div class="progress-fill" style="width:${m.stock_pct||0}%;background:${m.stock_pct<20?'#ff6060':m.stock_pct<40?'#ffbe00':'#00ff88'};"></div></div>
+              <div style="font-size:8px;opacity:0.3;margin-top:4px;">${m.quantity} / ${m.max_quantity} ${m.unit||'units'}</div>
+            </div>
+            <span class="badge ${m.stock_pct<20?'b-red':m.stock_pct<40?'b-amber':'b-green'}">${m.stock_pct<20?'Critical':m.stock_pct<40?'Low':'OK'}</span>
+            <button class="btn btn-ghost" style="padding:6px 12px;font-size:8px;" onclick="openRestockModal(${m.id},'${m.name.replace(/'/g,"\\'")}',${m.quantity},${m.max_quantity})">Restock</button>
+          </div>
+        `}).join('')}
+        ${inv.length===0?'<div style="text-align:center;padding:40px;opacity:0.2;font-size:11px;text-transform:uppercase;letter-spacing:3px;">No inventory items. Add stock to begin.</div>':''}
+      </div>
+    </div>
+
+    <!-- Add Stock Modal -->
+    <div class="modal-overlay" id="addModal" style="display:none;" onclick="if(event.target===this)closeAddModal()">
+      <div class="modal-box">
+        <div class="section-head">Inventory</div>
+        <div style="font-size:20px;font-weight:100;font-style:italic;margin-bottom:24px;">Add New Stock</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div style="grid-column:1/-1;"><label class="lbl">Medicine Name *</label><input type="text" id="as_name" placeholder="Paracetamol 500mg"></div>
+          <div><label class="lbl">Batch Number</label><input type="text" id="as_batch" placeholder="BT-2025-001"></div>
+          <div><label class="lbl">Unit</label>
+            <select id="as_unit" style="width:100%;padding:11px 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:12px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;">
+              <option>tablet</option><option>capsule</option><option>bottle</option><option>vial</option><option>ampoule</option><option>sachet</option>
+            </select>
+          </div>
+          <div><label class="lbl">Quantity *</label><input type="number" id="as_qty" placeholder="100" min="1"></div>
+          <div><label class="lbl">Max Capacity</label><input type="number" id="as_max" placeholder="500" min="1"></div>
+          <div><label class="lbl">Expiry Date</label><input type="date" id="as_expiry"></div>
+          <div><label class="lbl">Reorder At (qty)</label><input type="number" id="as_reorder" placeholder="20" min="1"></div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:20px;">
+          <button class="btn btn-w" style="flex:1;" onclick="addStock()">Add to Inventory</button>
+          <button class="btn btn-ghost" onclick="closeAddModal()">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Restock Modal -->
+    <div class="modal-overlay" id="restockModal" style="display:none;" onclick="if(event.target===this)closeRestockModal()">
+      <div class="modal-box" style="max-width:380px;">
+        <div class="section-head">Inventory</div>
+        <div style="font-size:20px;font-weight:100;font-style:italic;margin-bottom:6px;">Restock</div>
+        <div id="restock-name" style="font-size:12px;opacity:0.4;margin-bottom:24px;"></div>
+        <label class="lbl">Add Quantity</label>
+        <input type="number" id="rs_qty" placeholder="50" min="1">
+        <div style="font-size:9px;opacity:0.35;margin-top:8px;" id="rs-current"></div>
+        <div style="display:flex;gap:10px;margin-top:20px;">
+          <button class="btn btn-w" style="flex:1;" onclick="doRestock()">Add Stock</button>
+          <button class="btn btn-ghost" onclick="closeRestockModal()">Cancel</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+let _restockId = null, _restockCurrent = 0, _restockMax = 0;
+function openRestockModal(id, name, current, max) {
+  _restockId = id; _restockCurrent = current; _restockMax = max;
+  document.getElementById('restock-name').textContent = name;
+  document.getElementById('rs-current').textContent = `Current: ${current} / ${max} units`;
+  document.getElementById('rs_qty').value='';
+  document.getElementById('restockModal').style.display='flex';
+}
+function closeRestockModal() { document.getElementById('restockModal').style.display='none'; }
+
+async function doRestock() {
+  const add = parseInt(document.getElementById('rs_qty').value)||0;
+  if(!add||add<1) { showToast('Enter a valid quantity','warn'); return; }
+  const newQty = Math.min(_restockCurrent + add, _restockMax);
+  const { error } = await supa.from('inventory').update({ quantity: newQty, updated_at: new Date().toISOString() }).eq('id', _restockId);
+  if (error) { showToast('Error: '+error.message,'error'); return; }
+  showToast(`Restocked +${add} units`,'success');
+  closeRestockModal();
+  loadInventory();
+}
+
+function openAddModal() { document.getElementById('addModal').style.display='flex'; }
+function closeAddModal() { document.getElementById('addModal').style.display='none'; }
+
+async function addStock() {
+  const name = document.getElementById('as_name').value.trim();
+  const qty = parseInt(document.getElementById('as_qty').value)||0;
+  if (!name || !qty) { showToast('Name and quantity required','warn'); return; }
+  const max = parseInt(document.getElementById('as_max').value)||500;
+  const { error } = await supa.from('inventory').insert([{
+    clinic_id: clinic.id,
+    name,
+    batch_no: document.getElementById('as_batch').value.trim()||null,
+    unit: document.getElementById('as_unit').value,
+    quantity: qty,
+    max_quantity: max,
+    expiry_date: document.getElementById('as_expiry').value||null,
+    reorder_at: parseInt(document.getElementById('as_reorder').value)||20
+  }]);
+  if (error) { showToast('Error: '+error.message,'error'); return; }
+  showToast('Stock added successfully','success');
+  closeAddModal();
+  loadInventory();
+}
+
+loadInventory();
+</script>
+</body>
+</html>

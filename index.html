@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>frourá — Login</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛨</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="froura-config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100;300;400;500;700&display=swap" rel="stylesheet">
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{background:#000;color:#fff;font-family:'Outfit',sans-serif;height:100vh;overflow:hidden;display:flex;align-items:center;justify-content:center;}
+    .bg{position:fixed;inset:0;background:radial-gradient(circle at 20% 30%,rgba(0,212,255,0.1),transparent 45%),radial-gradient(circle at 75% 65%,rgba(0,80,255,0.08),transparent 50%);animation:drift 12s ease-in-out infinite alternate;z-index:-3;}
+    @keyframes drift{from{transform:translate(0,0) scale(1);}to{transform:translate(-60px,30px) scale(1.15);}}
+    canvas{position:fixed;inset:0;z-index:-2;pointer-events:none;}
+    .card{background:rgba(255,255,255,0.022);backdrop-filter:blur(60px);border:1px solid rgba(0,212,255,0.15);border-radius:48px;padding:52px 48px;width:100%;max-width:420px;animation:cardIn 0.8s cubic-bezier(0.2,1,0.3,1);}
+    @keyframes cardIn{from{opacity:0;transform:translateY(30px);}to{opacity:1;transform:translateY(0);}}
+    .logo{font-size:2.8rem;font-weight:100;font-style:italic;letter-spacing:12px;color:#00d4ff;text-shadow:0 0 30px rgba(0,212,255,0.5);text-align:center;margin-bottom:6px;}
+    .sub{text-align:center;font-size:8px;letter-spacing:5px;opacity:0.25;text-transform:uppercase;margin-bottom:40px;}
+    .mode-label{text-align:center;font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.4;margin-bottom:28px;transition:0.3s;}
+    label{display:block;font-size:8px;text-transform:uppercase;letter-spacing:2px;opacity:0.35;margin-bottom:6px;margin-left:4px;}
+    .field{margin-bottom:16px;}
+    input{width:100%;padding:14px 16px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:14px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;transition:0.3s;}
+    input:focus{border-color:rgba(0,212,255,0.5);background:rgba(255,255,255,0.06);}
+    .btn-main{width:100%;padding:16px;border-radius:16px;border:none;font-family:'Outfit',sans-serif;font-size:9px;font-weight:700;letter-spacing:3px;text-transform:uppercase;cursor:pointer;transition:0.35s;margin-top:8px;background:#fff;color:#000;}
+    .btn-main:hover{background:#00d4ff;color:#fff;box-shadow:0 0 30px rgba(0,212,255,0.4);transform:translateY(-1px);}
+    .btn-main:disabled{opacity:0.4;cursor:not-allowed;transform:none;}
+    .btn-alt{width:100%;padding:14px;border-radius:14px;border:1px solid rgba(255,255,255,0.08);background:transparent;color:rgba(255,255,255,0.4);font-family:'Outfit',sans-serif;font-size:9px;letter-spacing:2px;text-transform:uppercase;cursor:pointer;transition:0.3s;margin-top:10px;}
+    .btn-alt:hover{border-color:rgba(255,255,255,0.25);color:rgba(255,255,255,0.75);}
+    .err{background:rgba(255,80,80,0.08);border:1px solid rgba(255,80,80,0.2);border-radius:12px;padding:10px 14px;font-size:11px;color:#ff8888;margin-top:12px;display:none;}
+    .err.show{display:block;}
+    .signup-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+    .signup-full{grid-column:1/-1;}
+    .divider{border-top:1px solid rgba(255,255,255,0.05);margin:20px 0;}
+    .spinner{display:inline-block;width:14px;height:14px;border:2px solid rgba(0,0,0,0.3);border-top-color:#000;border-radius:50%;animation:spin 0.7s linear infinite;margin-right:8px;vertical-align:middle;}
+    @keyframes spin{to{transform:rotate(360deg);}}
+    /* signup card wider */
+    .card.wide{max-width:560px;}
+    .card.wide{overflow-y:auto;max-height:90vh;}
+    .card.wide::-webkit-scrollbar{width:3px;}
+    .card.wide::-webkit-scrollbar-thumb{background:rgba(0,212,255,0.2);border-radius:10px;}
+  </style>
+</head>
+<body>
+<div class="bg"></div>
+<canvas id="particles"></canvas>
+
+<div class="card" id="card">
+  <div class="logo">frourá</div>
+  <div class="sub">φρουρά · Constellation</div>
+  <div class="mode-label" id="modeLabel">Clinic Login</div>
+
+  <!-- LOGIN FIELDS -->
+  <div id="loginFields">
+    <div class="field"><label>Username</label><input id="l_user" type="text" placeholder="clinic_username" autocomplete="username"></div>
+    <div class="field"><label>Password</label><input id="l_pass" type="password" placeholder="••••••••" autocomplete="current-password"></div>
+    <button class="btn-main" id="loginBtn" onclick="doLogin()">Login to Dashboard</button>
+    <button class="btn-alt" onclick="switchMode(true)">New Clinic? Register →</button>
+  </div>
+
+  <!-- SIGNUP FIELDS -->
+  <div id="signupFields" style="display:none;">
+    <div class="divider"></div>
+    <div style="font-size:9px;letter-spacing:2px;opacity:0.3;text-transform:uppercase;margin-bottom:16px;">Clinic Identity</div>
+    <div class="signup-grid">
+      <div class="field signup-full"><label>Clinic Name *</label><input id="s_cname" placeholder="HSR Wellness Clinic"></div>
+      <div class="field signup-full"><label>Doctor Name *</label><input id="s_dname" placeholder="Dr. Meera Rao"></div>
+      <div class="field"><label>Registration No.</label><input id="s_reg" placeholder="MCI-KA-2019-XXXX"></div>
+      <div class="field"><label>Specialty</label>
+        <select id="s_spec" style="width:100%;padding:14px 16px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:14px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;">
+          <option>General Practice</option>
+          <option>Pediatrics</option>
+          <option>Gynecology</option>
+          <option>Dermatology</option>
+          <option>ENT</option>
+          <option>Orthopedics</option>
+          <option>Dental</option>
+          <option>Ayurveda / AYUSH</option>
+          <option>Multi-specialty</option>
+        </select>
+      </div>
+      <div class="field"><label>Phone / WhatsApp</label><input id="s_phone" placeholder="+91 XXXXX XXXXX"></div>
+      <div class="field"><label>City</label><input id="s_city" placeholder="Bengaluru"></div>
+      <div class="field signup-full"><label>Address</label><input id="s_addr" placeholder="Clinic address, landmark..."></div>
+    </div>
+    <div class="divider"></div>
+    <div style="font-size:9px;letter-spacing:2px;opacity:0.3;text-transform:uppercase;margin-bottom:16px;">Login Credentials</div>
+    <div class="signup-grid">
+      <div class="field"><label>Username *</label><input id="s_user" placeholder="clinic_username"></div>
+      <div class="field"><label>Password *</label><input id="s_pass" type="password" placeholder="min 6 chars"></div>
+    </div>
+    <button class="btn-main" id="signupBtn" onclick="doSignup()">Register Clinic</button>
+    <button class="btn-alt" onclick="switchMode(false)">← Back to Login</button>
+  </div>
+
+  <div class="err" id="errBox"></div>
+</div>
+
+<script>
+const supa = getSupabase();
+let isSignup = false;
+
+function switchMode(signup) {
+  isSignup = signup;
+  document.getElementById('loginFields').style.display = signup ? 'none' : 'block';
+  document.getElementById('signupFields').style.display = signup ? 'block' : 'none';
+  document.getElementById('modeLabel').textContent = signup ? 'New Clinic Registration' : 'Clinic Login';
+  document.getElementById('card').classList.toggle('wide', signup);
+  document.getElementById('errBox').classList.remove('show');
+}
+
+function showErr(msg) {
+  const e = document.getElementById('errBox');
+  e.textContent = msg; e.classList.add('show');
+}
+
+function setLoading(btnId, loading) {
+  const b = document.getElementById(btnId);
+  b.disabled = loading;
+  b.innerHTML = loading ? '<span class="spinner"></span>Processing...' : b.dataset.label;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('loginBtn').dataset.label = 'Login to Dashboard';
+  document.getElementById('signupBtn').dataset.label = 'Register Clinic';
+  // Enter key support
+  document.getElementById('l_pass').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
+  // Check if already logged in
+  const existing = localStorage.getItem('froura_clinic');
+  if (existing) location.href = 'froura-dashboard.html';
+});
+
+async function doLogin() {
+  const user = document.getElementById('l_user').value.trim();
+  const pass = document.getElementById('l_pass').value;
+  if (!user || !pass) { showErr('Username and password required.'); return; }
+  setLoading('loginBtn', true);
+  try {
+    const { data, error } = await supa.from('clinics').select('*').eq('username', user).eq('password', pass).single();
+    if (error || !data) { showErr('Invalid username or password.'); return; }
+    localStorage.setItem('froura_clinic', JSON.stringify(data));
+    location.href = 'froura-dashboard.html';
+  } catch(e) { showErr('Connection error. Check your internet.'); }
+  finally { setLoading('loginBtn', false); }
+}
+
+async function doSignup() {
+  const fields = {
+    clinic_name: document.getElementById('s_cname').value.trim(),
+    doctor_name: document.getElementById('s_dname').value.trim(),
+    reg_no: document.getElementById('s_reg').value.trim(),
+    specialty: document.getElementById('s_spec').value,
+    phone: document.getElementById('s_phone').value.trim(),
+    city: document.getElementById('s_city').value.trim(),
+    address: document.getElementById('s_addr').value.trim(),
+    username: document.getElementById('s_user').value.trim(),
+    password: document.getElementById('s_pass').value,
+  };
+  if (!fields.clinic_name || !fields.doctor_name || !fields.username || !fields.password) { showErr('Clinic name, doctor name, username, and password are required.'); return; }
+  if (fields.password.length < 6) { showErr('Password must be at least 6 characters.'); return; }
+  setLoading('signupBtn', true);
+  try {
+    // Check username taken
+    const { data: exists } = await supa.from('clinics').select('id').eq('username', fields.username).single();
+    if (exists) { showErr('Username already taken. Choose another.'); return; }
+
+    fields.avatar_url = `https://api.dicebear.com/7.x/shapes/svg?seed=${fields.clinic_name}`;
+    const { data, error } = await supa.from('clinics').insert([fields]).select().single();
+    if (error) { showErr(error.message); return; }
+
+    // Seed compliance + inventory
+    await supa.rpc('seed_compliance', { p_clinic_id: data.id });
+    await supa.rpc('seed_inventory', { p_clinic_id: data.id });
+
+    localStorage.setItem('froura_clinic', JSON.stringify(data));
+    location.href = 'froura-dashboard.html';
+  } catch(e) { showErr('Error: ' + e.message); }
+  finally { setLoading('signupBtn', false); }
+}
+
+// Particles
+window.addEventListener('load', () => {
+  initParticles('particles');
+  injectSharedStyles(); // just for scrollbar
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>frourá — Dashboard</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>◈</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="froura-config.js"></script>
+  <script src="froura-shell.js"></script>
+</head>
+<body>
+<script>
+const clinic = requireAuth();
+const supa = buildShell('Dashboard', 'froura-dashboard.html');
+
+async function loadDashboard() {
+  const today = new Date().toISOString().split('T')[0];
+
+  // ── Fetch all in parallel ────────────────────────────────────────────────
+  const [
+    { data: opdToday },
+    { data: recentTx },
+    { data: invData },
+    { data: followUps },
+    { data: complianceData },
+    { data: wasteLog },
+    { data: weeklyTx }
+  ] = await Promise.all([
+    supa.from('opd_queue').select('*, patients(name,avatar_url,phone)').eq('clinic_id', clinic.id).eq('date', today).order('token_no'),
+    supa.from('transactions').select('*, patients(name)').eq('clinic_id', clinic.id).gte('created_at', today+'T00:00:00').order('created_at', {ascending:false}).limit(5),
+    supa.from('inventory_with_pct').select('*').eq('clinic_id', clinic.id).order('stock_pct'),
+    supa.from('opd_queue').select('*, patients(name,phone)').eq('clinic_id', clinic.id).lt('date', today).eq('status', 'done').not('patients', 'is', null).limit(5),
+    supa.from('compliance_items').select('*').eq('clinic_id', clinic.id).order('category'),
+    supa.from('waste_log').select('*').eq('clinic_id', clinic.id).order('logged_at', {ascending:false}).limit(1),
+    supa.from('transactions').select('amount,type,created_at').eq('clinic_id', clinic.id).gte('created_at', new Date(Date.now()-6*24*60*60*1000).toISOString())
+  ]);
+
+  // ── Compute KPIs ─────────────────────────────────────────────────────────
+  const todayCredit = (recentTx||[]).filter(t=>t.type==='credit'&&!t.pending).reduce((s,t)=>s+Number(t.amount),0);
+  const todayTarget = 20000;
+  const noShows = (opdToday||[]).filter(p=>p.status==='no-show').length;
+  const noShowRate = opdToday?.length ? Math.round(noShows/opdToday.length*100) : 0;
+  const criticalInv = (invData||[]).filter(m=>m.stock_pct<20);
+  const totalComp = (complianceData||[]).length;
+  const doneComp  = (complianceData||[]).filter(c=>c.done).length;
+  const compScore = totalComp ? Math.round(doneComp/totalComp*100) : 0;
+  const wasteLogDays = wasteLog?.[0]
+    ? Math.round((Date.now()-new Date(wasteLog[0].logged_at).getTime())/(1000*60*60*24))
+    : 999;
+  const compIssues = (complianceData||[]).filter(c=>!c.done).length + (wasteLogDays>7?1:0);
+
+  // Weekly revenue bars
+  const days = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const weekBuckets = Array(7).fill(0);
+  (weeklyTx||[]).forEach(t => {
+    if(t.type!=='credit') return;
+    const d = new Date(t.created_at).getDay();
+    const idx = d===0?6:d-1;
+    weekBuckets[idx] += Number(t.amount);
+  });
+  const maxBucket = Math.max(...weekBuckets, 1);
+  const todayIdx = new Date().getDay()===0?6:new Date().getDay()-1;
+
+  // Compliance guard items (dashboard widget — show 5)
+  const compWidget = (complianceData||[]).map(c=>({
+    title: c.title,
+    level: c.done ? 'ok' : 'warn',
+    status: c.done ? 'Done' : 'Pending',
+    detail: c.detail
+  })).slice(0,5);
+
+  // ── Render ────────────────────────────────────────────────────────────────
+  document.getElementById('page-content').innerHTML = `
+    <div style="padding:28px 0 0;">
+
+      <!-- KPI Row -->
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px;">
+        ${kpiCard("Today's Patients", opdToday?.length??0, '#00d4ff', '', `
+          <div style="display:flex;align-items:flex-end;gap:3px;height:36px;margin-top:12px;">
+            ${weekBuckets.map((v,i)=>`<div style="flex:1;background:rgba(0,212,255,${i===todayIdx?0.8:0.2});border-radius:2px 2px 0 0;height:${Math.round(v/maxBucket*100)||8}%;min-height:4px;"></div>`).join('')}
+          </div>
+          <div style="font-size:8px;opacity:0.3;margin-top:6px;">7-day patient load</div>
+        `)}
+        ${kpiCard('Revenue Today', '₹'+todayCredit.toLocaleString('en-IN'), '#00ff88', '',`
+          <div class="progress-bar" style="margin-top:12px;"><div class="progress-fill" style="width:${Math.min(todayCredit/todayTarget*100,100)}%;background:linear-gradient(to right,#22c55e,#00d4ff);"></div></div>
+          <div style="font-size:8px;opacity:0.3;margin-top:6px;">Target ₹${todayTarget.toLocaleString('en-IN')} · ${Math.round(todayCredit/todayTarget*100)}%</div>
+        `)}
+        ${kpiCard('No-Show Rate', noShowRate+'%', noShowRate>15?'#ff6060':noShowRate>8?'#ffbe00':'#00ff88', '',`
+          <div style="font-size:10px;opacity:0.4;margin-top:10px;">${noShows} absent of ${opdToday?.length??0} scheduled</div>
+        `)}
+        ${kpiCard('Compliance', compScore+'%', compScore>=80?'#00d4ff':compScore>=60?'#ffbe00':'#ff6060','',`
+          <div class="progress-bar" style="margin-top:12px;"><div class="progress-fill" style="width:${compScore}%;background:${compScore>=80?'#00d4ff':'#ffbe00'};"></div></div>
+          <div style="font-size:8px;opacity:0.3;margin-top:6px;">${compIssues} issue(s) need attention</div>
+        `)}
+      </div>
+
+      <!-- Main grid -->
+      <div style="display:grid;grid-template-columns:1fr 380px;gap:20px;">
+
+        <!-- Left: OPD Queue -->
+        <div>
+          <div class="glass" style="border-radius:24px;padding:24px;margin-bottom:20px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;">
+              <div>
+                <div class="section-head">Live OPD Queue</div>
+                <div style="font-size:16px;font-weight:300;">Today's Patients — ${new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short'})}</div>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <span class="badge b-amber">${(opdToday||[]).filter(p=>p.status==='waiting').length} Waiting</span>
+                <span class="badge b-cyan">${(opdToday||[]).filter(p=>p.status==='in-progress').length} Active</span>
+                <span class="badge b-green">${(opdToday||[]).filter(p=>p.status==='done').length} Done</span>
+              </div>
+            </div>
+            <div style="max-height:260px;overflow-y:auto;">
+              ${(opdToday||[]).length===0 ? '<div style="text-align:center;padding:30px;opacity:0.2;font-size:11px;text-transform:uppercase;letter-spacing:3px;">No patients today</div>' : ''}
+              ${(opdToday||[]).map((p,i)=>`
+                <div class="p-row" onclick="location.href='froura-opd.html'">
+                  <div style="width:28px;height:28px;border-radius:50%;background:rgba(0,212,255,0.1);border:1px solid rgba(0,212,255,0.2);display:flex;align-items:center;justify-content:center;font-size:10px;color:#00d4ff;">${p.token_no||i+1}</div>
+                  <img src="${p.patients?.avatar_url||`https://api.dicebear.com/7.x/avataaars/svg?seed=${p.patients?.name}`}" style="width:32px;height:32px;border-radius:50%;border:1px solid rgba(255,255,255,0.1);">
+                  <div style="flex:1;">
+                    <div style="font-size:12px;font-weight:400;">${p.patients?.name||'—'}</div>
+                    <div style="font-size:9px;opacity:0.4;">${p.complaint||'No complaint noted'}</div>
+                  </div>
+                  <div style="text-align:right;">
+                    <div style="font-size:9px;opacity:0.4;">${p.time_in?.slice(0,5)||''}</div>
+                    <span class="badge ${p.status==='waiting'?'b-amber':p.status==='done'?'b-green':'b-cyan'}" style="margin-top:4px;display:inline-block;">${p.status}</span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+            <div style="margin-top:14px;text-align:right;">
+              <a href="froura-opd.html" style="font-size:9px;opacity:0.3;text-transform:uppercase;letter-spacing:2px;color:#00d4ff;text-decoration:none;transition:0.2s;" onmouseover="this.style.opacity=0.7" onmouseout="this.style.opacity=0.3">Manage Full Queue →</a>
+            </div>
+          </div>
+
+          <!-- Weekly Revenue Bar Chart -->
+          <div class="glass" style="border-radius:24px;padding:24px;">
+            <div class="section-head">Weekly Revenue</div>
+            <div style="font-size:22px;font-weight:100;margin:4px 0 16px;">₹${weekBuckets.reduce((s,v)=>s+v,0).toLocaleString('en-IN')}</div>
+            <div style="display:flex;align-items:flex-end;gap:8px;height:90px;">
+              ${weekBuckets.map((v,i)=>`
+                <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;" title="₹${v.toLocaleString('en-IN')}">
+                  <div style="width:100%;border-radius:6px 6px 0 0;background:${i===todayIdx?'rgba(0,212,255,0.8)':'rgba(255,255,255,0.07)'};height:${v?Math.round(v/maxBucket*100):5}%;min-height:4px;transition:0.5s;"></div>
+                  <div style="font-size:7px;opacity:0.3;">${days[i]}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <!-- Right column -->
+        <div style="display:flex;flex-direction:column;gap:16px;">
+
+          <!-- Compliance Guard -->
+          <div class="glass" style="border-radius:24px;padding:22px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+              <div class="section-head">Compliance Guard</div>
+              <span class="badge ${compScore>=80?'b-green':compScore>=60?'b-amber':'b-red'}">⛨ ${compScore}%</span>
+            </div>
+            ${compWidget.map(c=>`
+              <div style="padding:10px 12px;border-radius:12px;border-left:3px solid ${c.level==='ok'?'rgba(0,255,100,0.4)':'rgba(255,190,0,0.4)'};background:${c.level==='ok'?'rgba(0,255,100,0.04)':'rgba(255,190,0,0.04)'};margin-bottom:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-size:11px;">${c.title}</span>
+                  <span style="font-size:9px;color:${c.level==='ok'?'#00ff88':'#ffbe00'};text-transform:uppercase;letter-spacing:1px;">${c.status}</span>
+                </div>
+                <div style="font-size:9px;opacity:0.35;margin-top:2px;">${c.detail||''}</div>
+              </div>
+            `).join('')}
+            <a href="froura-compliance.html" style="font-size:8px;opacity:0.3;text-transform:uppercase;letter-spacing:2px;color:#00d4ff;text-decoration:none;display:block;text-align:right;margin-top:8px;">Full Compliance →</a>
+          </div>
+
+          <!-- Inventory Critical -->
+          <div class="glass" style="border-radius:24px;padding:22px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+              <div class="section-head">Inventory Guard</div>
+              ${criticalInv.length>0?`<span class="badge b-red">${criticalInv.length} Critical</span>`:'<span class="badge b-green">All OK</span>'}
+            </div>
+            ${(invData||[]).filter(m=>m.stock_pct<40).slice(0,4).map(m=>`
+              <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+                <div style="flex:1;">
+                  <div style="font-size:11px;">${m.name}</div>
+                  <div class="progress-bar" style="margin-top:5px;"><div class="progress-fill" style="width:${m.stock_pct}%;background:${m.stock_pct<20?'#ff6060':'#ffbe00'};"></div></div>
+                </div>
+                <span class="badge ${m.stock_pct<20?'b-red':'b-amber'}">${m.quantity} left</span>
+              </div>
+            `).join('')}
+            ${(invData||[]).filter(m=>m.stock_pct<40).length===0?'<div style="font-size:10px;opacity:0.2;text-align:center;padding:12px;">All stock levels OK</div>':''}
+            <a href="froura-inventory.html" style="font-size:8px;opacity:0.3;text-transform:uppercase;letter-spacing:2px;color:#00d4ff;text-decoration:none;display:block;text-align:right;margin-top:8px;">Full Inventory →</a>
+          </div>
+
+          <!-- Recent Transactions -->
+          <div class="glass" style="border-radius:24px;padding:22px;">
+            <div class="section-head" style="margin-bottom:14px;">Recent Transactions</div>
+            ${(recentTx||[]).length===0?'<div style="opacity:0.2;font-size:11px;text-align:center;padding:10px;">No transactions today</div>':''}
+            ${(recentTx||[]).map(t=>`
+              <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+                <div style="width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:${t.type==='credit'?'rgba(0,255,100,0.1)':'rgba(255,80,80,0.1)'};color:${t.type==='credit'?'#00ff88':'#ff6060'};">${t.type==='credit'?'↓':'↑'}</div>
+                <div style="flex:1;min-width:0;">
+                  <div style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${t.patients?.name||t.description||'—'}</div>
+                  <div style="font-size:8px;opacity:0.3;">${t.method} · ${new Date(t.created_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</div>
+                </div>
+                <div style="color:${t.type==='credit'?'#00ff88':'#ff6060'};font-size:13px;font-weight:300;">${t.type==='credit'?'+':'-'}₹${Number(t.amount).toLocaleString('en-IN')}</div>
+              </div>
+            `).join('')}
+            <a href="froura-billing.html" style="font-size:8px;opacity:0.3;text-transform:uppercase;letter-spacing:2px;color:#00d4ff;text-decoration:none;display:block;text-align:right;margin-top:6px;">All Transactions →</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function kpiCard(label, value, color, sub, extra='') {
+  return `
+    <div class="stat-card">
+      <div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:10px;">${label}</div>
+      <div style="font-size:2.4rem;font-weight:100;color:${color};text-shadow:0 0 20px ${color}66;">${value}</div>
+      ${extra}
+    </div>
+  `;
+}
+
+loadDashboard().catch(e => {
+  document.getElementById('page-content').innerHTML = `<div style="padding:40px;opacity:0.4;font-size:13px;">Error loading dashboard: ${e.message}<br><br><button onclick="loadDashboard()" style="background:#00d4ff;color:#000;border:none;padding:10px 20px;border-radius:10px;cursor:pointer;font-family:Outfit,sans-serif;">Retry</button></div>`;
+});
+</script>
+</body>
+</html>

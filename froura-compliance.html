@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>frourá — Compliance</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛨</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="froura-config.js"></script>
+  <script src="froura-shell.js"></script>
+</head>
+<body>
+<script>
+const clinic = requireAuth();
+const supa = buildShell('Compliance', 'froura-compliance.html');
+
+async function loadCompliance() {
+  const [
+    { data: items },
+    { data: waste }
+  ] = await Promise.all([
+    supa.from('compliance_items').select('*').eq('clinic_id', clinic.id).order('category').order('id'),
+    supa.from('waste_log').select('*').eq('clinic_id', clinic.id).order('logged_at', {ascending:false}).limit(5)
+  ]);
+
+  const all = items||[];
+  const total = all.length;
+  const done = all.filter(c=>c.done).length;
+  const lastWaste = waste?.[0];
+  const wasteLogDays = lastWaste
+    ? Math.round((Date.now()-new Date(lastWaste.logged_at).getTime())/(1000*60*60*24))
+    : 999;
+  const compScore = total ? Math.round((done + (wasteLogDays<=7?1:0)) / (total+1) * 100) : 0;
+
+  const cea = all.filter(c=>c.category==='cea');
+  const dpdp = all.filter(c=>c.category==='dpdp');
+
+  document.getElementById('page-content').innerHTML = `
+    <div style="padding:28px 0 0;">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:28px;">
+        <div>
+          <div class="section-head">Legal & Regulatory</div>
+          <div class="section-title">Compliance Engine ⛨</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:8px;opacity:0.3;text-transform:uppercase;letter-spacing:2px;margin-bottom:4px;">Overall Score</div>
+          <div style="font-size:3rem;font-weight:100;color:${compScore>=80?'#00d4ff':compScore>=60?'#ffbe00':'#ff6060'};text-shadow:0 0 20px ${compScore>=80?'rgba(0,212,255,0.4)':'rgba(255,190,0,0.4)'};">${compScore}%</div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+
+        <!-- CEA Checklist -->
+        <div class="glass" style="border-radius:24px;padding:24px;">
+          <div style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:6px;">Karnataka</div>
+          <div style="font-size:16px;font-weight:300;margin-bottom:20px;">Clinical Establishment Act</div>
+          <div style="font-size:8px;opacity:0.2;text-align:center;margin-bottom:14px;letter-spacing:1px;">Click any item to toggle ✓ / ✗</div>
+          ${cea.map(item=>`
+            <div onclick="toggleItem(${item.id}, ${!item.done})" style="display:flex;align-items:flex-start;gap:14px;padding:14px;border-radius:16px;background:rgba(255,255,255,0.02);margin-bottom:10px;cursor:pointer;transition:0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.05)'" onmouseout="this.style.background='rgba(255,255,255,0.02)'">
+              <div style="width:26px;height:26px;flex-shrink:0;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;transition:0.3s;${item.done?'background:rgba(0,255,100,0.15);color:#00ff88;border:1px solid rgba(0,255,100,0.3);':'background:rgba(255,80,80,0.08);color:#ff6060;border:1px solid rgba(255,80,80,0.2);'}">${item.done?'✓':'✗'}</div>
+              <div style="flex:1;">
+                <div style="font-size:12px;font-weight:400;">${item.title}</div>
+                <div style="font-size:9px;opacity:0.35;margin-top:3px;">${item.detail||''}</div>
+              </div>
+              <span class="badge ${item.done?'b-green':'b-red'}">${item.done?'Done':'Pending'}</span>
+            </div>
+          `).join('')}
+          ${cea.length===0?'<div style="opacity:0.2;text-align:center;padding:20px;font-size:11px;">Run seed_compliance() in SQL editor</div>':''}
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <!-- DPDP Checklist -->
+          <div class="glass" style="border-radius:24px;padding:24px;">
+            <div style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:6px;">Digital Protection</div>
+            <div style="font-size:16px;font-weight:300;margin-bottom:20px;">DPDP Act 2023</div>
+            ${dpdp.map(item=>`
+              <div onclick="toggleItem(${item.id}, ${!item.done})" style="display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;cursor:pointer;transition:0.2s;margin-bottom:8px;" onmouseover="this.style.background='rgba(255,255,255,0.04)'" onmouseout="this.style.background='transparent'">
+                <span style="font-size:18px;transition:0.3s;color:${item.done?'#00ff88':'#ffbe00'};">${item.done?'✓':'◎'}</span>
+                <div style="flex:1;">
+                  <div style="font-size:11px;">${item.title}</div>
+                  <div style="font-size:8px;opacity:0.35;margin-top:2px;">${item.detail||''}</div>
+                </div>
+                <span class="badge ${item.done?'b-green':'b-amber'}">${item.done?'Done':'Pending'}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Biomedical Waste -->
+          <div class="glass" style="border-radius:24px;padding:24px;">
+            <div style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:6px;">Pollution Control</div>
+            <div style="font-size:16px;font-weight:300;margin-bottom:16px;">Biomedical Waste Log</div>
+            <div style="text-align:center;padding:16px 0;">
+              <div style="font-size:3.5rem;font-weight:100;color:${wasteLogDays>7?'#ff6060':'#00d4ff'};text-shadow:0 0 20px ${wasteLogDays>7?'rgba(255,80,80,0.4)':'rgba(0,212,255,0.4)'};">${wasteLogDays>365?'—':wasteLogDays}</div>
+              <div style="font-size:9px;opacity:0.35;text-transform:uppercase;letter-spacing:2px;margin-top:6px;">days since last entry</div>
+              ${wasteLogDays>7?'<div style="font-size:9px;color:#ff6060;margin-top:4px;">⚠ Overdue — compliance risk</div>':'<div style="font-size:9px;color:#00ff88;margin-top:4px;">✓ Up to date</div>'}
+            </div>
+
+            <div id="waste-form" style="display:none;margin-top:16px;border-top:1px solid rgba(255,255,255,0.05);padding-top:16px;">
+              <div style="margin-bottom:12px;"><label class="lbl">Waste Type</label>
+                <select id="w_type" style="width:100%;padding:11px 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:12px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;">
+                  <option>Yellow Bag (Anatomical waste)</option>
+                  <option>Red Bag (Recyclable plastic)</option>
+                  <option>Blue Bag (Glassware)</option>
+                  <option>Black Bag (General waste)</option>
+                  <option>Sharps Container</option>
+                </select>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+                <div><label class="lbl">Quantity (kg)</label><input type="number" id="w_qty" placeholder="0.5" min="0.1" step="0.1"></div>
+                <div><label class="lbl">Method</label>
+                  <select id="w_method" style="width:100%;padding:11px 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:12px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;">
+                    <option>Authorized collector pickup</option><option>Incineration</option><option>Deep burial</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button class="btn btn-w" style="flex:1;" onclick="logWaste()">Save Entry</button>
+                <button class="btn btn-ghost" onclick="document.getElementById('waste-form').style.display='none'">Cancel</button>
+              </div>
+            </div>
+            <button class="btn btn-w" id="waste-log-btn" style="width:100%;margin-top:14px;" onclick="document.getElementById('waste-form').style.display='block';document.getElementById('waste-log-btn').style.display='none'">Log Today's Waste</button>
+
+            ${waste&&waste.length>0?`
+              <div style="margin-top:16px;border-top:1px solid rgba(255,255,255,0.05);padding-top:14px;">
+                <div style="font-size:8px;opacity:0.25;text-transform:uppercase;letter-spacing:2px;margin-bottom:10px;">Recent Entries</div>
+                ${waste.map(w=>`
+                  <div style="display:flex;justify-content:space-between;font-size:9px;opacity:0.5;margin-bottom:8px;">
+                    <span>${new Date(w.logged_at).toLocaleDateString('en-IN')}</span>
+                    <span>${w.waste_type.split('(')[0].trim()}</span>
+                    <span>${w.quantity_kg}kg</span>
+                  </div>
+                `).join('')}
+              </div>
+            `:''}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function toggleItem(id, newVal) {
+  const { error } = await supa.from('compliance_items').update({ done: newVal, updated_at: new Date().toISOString() }).eq('id', id);
+  if (error) { showToast('Error: '+error.message,'error'); return; }
+  showToast(newVal ? 'Marked as done ✓' : 'Marked as pending','info');
+  loadCompliance();
+}
+
+async function logWaste() {
+  const qty = parseFloat(document.getElementById('w_qty').value);
+  if (!qty||qty<=0) { showToast('Enter valid quantity','warn'); return; }
+  const { error } = await supa.from('waste_log').insert([{
+    clinic_id: clinic.id,
+    waste_type: document.getElementById('w_type').value,
+    quantity_kg: qty,
+    method: document.getElementById('w_method').value,
+    logged_at: new Date().toISOString()
+  }]);
+  if (error) { showToast('Error: '+error.message,'error'); return; }
+  showToast('Waste log entry saved ✓','success');
+  loadCompliance();
+}
+
+loadCompliance();
+</script>
+</body>
+</html>

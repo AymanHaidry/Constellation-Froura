@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>frourá — Billing</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>₹</text></svg>">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="froura-config.js"></script>
+  <script src="froura-shell.js"></script>
+</head>
+<body>
+<script>
+const clinic = requireAuth();
+const supa = buildShell('Billing', 'froura-billing.html');
+let patients = [];
+
+async function loadBilling() {
+  const today = new Date().toISOString().split('T')[0];
+
+  const [
+    { data: todayTx },
+    { data: allTx },
+    { data: pts }
+  ] = await Promise.all([
+    supa.from('transactions').select('*, patients(name,phone)').eq('clinic_id', clinic.id).gte('created_at', today+'T00:00:00').order('created_at', {ascending:false}),
+    supa.from('transactions').select('*, patients(name,phone)').eq('clinic_id', clinic.id).order('created_at', {ascending:false}).limit(50),
+    supa.from('patients').select('id,name').eq('clinic_id', clinic.id).order('name')
+  ]);
+
+  patients = pts||[];
+  const tx = allTx||[];
+  const todayCredits = (todayTx||[]).filter(t=>t.type==='credit'&&!t.pending).reduce((s,t)=>s+Number(t.amount),0);
+  const pendingDues = tx.filter(t=>t.pending).reduce((s,t)=>s+Number(t.amount),0);
+  const netToday = (todayTx||[]).reduce((s,t)=>t.type==='credit'?s+Number(t.amount):s-Number(t.amount),0);
+  const pendingList = tx.filter(t=>t.pending);
+
+  document.getElementById('topbar-actions').innerHTML = `<button class="btn btn-w" onclick="openInvoiceModal()">+ New Invoice</button>`;
+
+  document.getElementById('page-content').innerHTML = `
+    <div style="padding:28px 0 0;">
+      <div class="section-head">Finance</div>
+      <div class="section-title">Billing & Payments ₹</div>
+
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:24px;">
+        <div class="stat-card">
+          <div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:10px;">Collected Today</div>
+          <div style="font-size:2.4rem;font-weight:100;color:#00ff88;text-shadow:0 0 20px rgba(0,255,100,0.4);">₹${todayCredits.toLocaleString('en-IN')}</div>
+          <div style="font-size:8px;opacity:0.3;margin-top:8px;">${(todayTx||[]).filter(t=>t.type==='credit'&&!t.pending).length} payment(s) received</div>
+        </div>
+        <div class="stat-card">
+          <div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:10px;">Pending Dues</div>
+          <div style="font-size:2.4rem;font-weight:100;color:#ffbe00;">₹${pendingDues.toLocaleString('en-IN')}</div>
+          <div style="font-size:8px;opacity:0.3;margin-top:8px;">${pendingList.length} credit patient(s)</div>
+        </div>
+        <div class="stat-card">
+          <div style="font-size:8px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:10px;">Net Today</div>
+          <div style="font-size:2.4rem;font-weight:100;color:${netToday>=0?'#00d4ff':'#ff6060'};">${netToday>=0?'':'−'}₹${Math.abs(netToday).toLocaleString('en-IN')}</div>
+          <div style="font-size:8px;opacity:0.3;margin-top:8px;">revenue − expenses</div>
+        </div>
+      </div>
+
+      <!-- Pending collection alert -->
+      ${pendingList.length>0?`
+        <div style="background:rgba(255,190,0,0.06);border:1px solid rgba(255,190,0,0.2);border-radius:18px;padding:18px 22px;margin-bottom:20px;">
+          <div style="font-size:10px;letter-spacing:2px;text-transform:uppercase;color:#ffbe00;margin-bottom:12px;">⚠ Pending Collection</div>
+          ${pendingList.map(t=>`
+            <div style="display:flex;align-items:center;gap:14px;margin-bottom:10px;">
+              <div style="flex:1;"><div style="font-size:12px;">${t.patients?.name||'—'}</div><div style="font-size:8px;opacity:0.4;">${t.method} · ${new Date(t.created_at).toLocaleDateString('en-IN')}</div></div>
+              <div style="font-size:14px;color:#ffbe00;">₹${Number(t.amount).toLocaleString('en-IN')}</div>
+              <button class="btn btn-w" style="padding:7px 14px;" onclick="markPaid(${t.id})">Collect ✓</button>
+            </div>
+          `).join('')}
+        </div>
+      `:''}
+
+      <!-- Transaction log -->
+      <div class="glass" style="border-radius:24px;padding:24px;">
+        <div style="font-size:10px;letter-spacing:3px;text-transform:uppercase;opacity:0.3;margin-bottom:18px;">All Transactions</div>
+        ${tx.length===0?'<div style="text-align:center;padding:40px;opacity:0.2;font-size:11px;text-transform:uppercase;letter-spacing:3px;">No transactions yet</div>':''}
+        ${tx.map(t=>`
+          <div style="display:flex;align-items:center;gap:14px;padding:14px;border-radius:14px;margin-bottom:8px;background:rgba(255,255,255,0.015);transition:0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.03)'" onmouseout="this.style.background='rgba(255,255,255,0.015)'">
+            <div style="width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;background:${t.type==='credit'?'rgba(0,255,100,0.1)':'rgba(255,80,80,0.1)'};color:${t.type==='credit'?'#00ff88':'#ff6060'};">${t.type==='credit'?'↓':'↑'}</div>
+            <div style="flex:1;">
+              <div style="font-size:12px;display:flex;align-items:center;gap:8px;">
+                ${t.patients?.name||t.description||'—'}
+                ${t.pending?'<span class="badge b-amber">Pending</span>':''}
+              </div>
+              <div style="font-size:8px;opacity:0.3;margin-top:2px;">${t.method} · ${new Date(t.created_at).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</div>
+            </div>
+            <div style="font-size:15px;font-weight:300;color:${t.type==='credit'?'#00ff88':'#ff6060'};">${t.type==='credit'?'+':'-'}₹${Number(t.amount).toLocaleString('en-IN')}</div>
+            ${t.pending?`<button class="btn btn-w" style="padding:7px 14px;" onclick="markPaid(${t.id})">Collect</button>`:''}
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    <!-- New Invoice Modal -->
+    <div class="modal-overlay" id="invoiceModal" style="display:none;" onclick="if(event.target===this)closeInvoiceModal()">
+      <div class="modal-box">
+        <div class="section-head">Finance</div>
+        <div style="font-size:20px;font-weight:100;font-style:italic;margin-bottom:24px;">New Invoice</div>
+        <div style="margin-bottom:14px;"><label class="lbl">Transaction Type</label>
+          <select id="inv_type" style="width:100%;padding:11px 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:12px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;">
+            <option value="credit">Credit (Income)</option><option value="debit">Debit (Expense)</option>
+          </select>
+        </div>
+        <div style="margin-bottom:14px;"><label class="lbl">Patient (optional)</label>
+          <select id="inv_patient" style="width:100%;padding:11px 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:12px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;">
+            <option value="">— No patient (for expenses) —</option>
+            ${patients.map(p=>`<option value="${p.id}">${p.name}</option>`).join('')}
+          </select>
+        </div>
+        <div style="margin-bottom:14px;"><label class="lbl">Description</label><input type="text" id="inv_desc" placeholder="Consultation fee, lab supplies..."></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+          <div><label class="lbl">Amount (₹)</label><input type="number" id="inv_amount" placeholder="500" min="1"></div>
+          <div><label class="lbl">Payment Method</label>
+            <select id="inv_method" style="width:100%;padding:11px 14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:#fff;border-radius:12px;font-family:'Outfit',sans-serif;font-size:13px;outline:none;">
+              <option>Cash</option><option>UPI</option><option>Card</option><option>Bank Transfer</option><option value="Credit (Collect later)">Credit (Collect later)</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:20px;">
+          <button class="btn btn-w" style="flex:1;" onclick="createInvoice()">Create & Record</button>
+          <button class="btn btn-ghost" onclick="closeInvoiceModal()">Cancel</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function openInvoiceModal() { document.getElementById('invoiceModal').style.display='flex'; }
+function closeInvoiceModal() { document.getElementById('invoiceModal').style.display='none'; }
+
+async function createInvoice() {
+  const type = document.getElementById('inv_type').value;
+  const patId = document.getElementById('inv_patient').value||null;
+  const desc = document.getElementById('inv_desc').value.trim();
+  const amount = parseFloat(document.getElementById('inv_amount').value);
+  const method = document.getElementById('inv_method').value;
+  if (!amount||amount<=0) { showToast('Enter a valid amount','warn'); return; }
+  const isPending = method==='Credit (Collect later)';
+  const { error } = await supa.from('transactions').insert([{
+    clinic_id: clinic.id, patient_id: patId||null,
+    type, amount, method, description: desc, pending: isPending
+  }]);
+  if (error) { showToast('Error: '+error.message,'error'); return; }
+  showToast('Transaction recorded ✓','success');
+  closeInvoiceModal();
+  loadBilling();
+}
+
+async function markPaid(txId) {
+  const { error } = await supa.from('transactions').update({ pending: false }).eq('id', txId);
+  if (error) { showToast('Error: '+error.message,'error'); return; }
+  showToast('Payment collected ✓','success');
+  loadBilling();
+}
+
+loadBilling();
+</script>
+</body>
+</html>
